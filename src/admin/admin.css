@@ -160,3 +160,10 @@ select, .month-controls button, .menu-toggle { background: #f8f5fb; border: 1px 
 .analytics-table tbody th { font-weight: 500; }
 .analytics-table td { font-variant-numeric: tabular-nums; }
 .analytics-table small { display: block; }
+.event-form { display: grid; gap: 16px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.event-form-cover { display: grid; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.event-form-cover .classes-actions { align-items: center; }
+.event-cover-preview { display: block; max-width: 100%; max-height: 240px; object-fit: contain; border-radius: 8px; }
+.event-card-cover { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; }
+.event-time { display: grid; gap: 5px; min-width: 0; font-size: 13px; font-weight: 650; }
+.event-time-fields { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; align-items: center; }

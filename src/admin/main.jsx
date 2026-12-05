@@ -2,6 +2,7 @@ import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import Analytics from './Analytics.jsx'
 import Classes from './Classes.jsx'
+import Events from './Events.jsx'
 import Mailings from './Mailings.jsx'
 import './admin.css'
 
@@ -10,7 +11,7 @@ const groups = [
   { label: 'Программы', items: [
     ['classes', '◇', 'Занятия'],
     ['tours', '↗', 'Экскурсии', 'Программы, даты и время'],
-    ['events', '☆', 'Мероприятия', 'Афиша, события и участники'],
+    ['events', '☆', 'Мероприятия'],
     ['schedule', '▦', 'Расписание'],
     ['bookings', '☷', 'Бронирования'],
     ['waitlist', '◷', 'Лист ожидания', 'Ожидающие посетители и освободившиеся места'],
@@ -164,6 +165,7 @@ function Admin() {
       {id === 'bookings' && <Bookings key={route} onlyNew={route === '#bookings?new'} />}
       {id === 'classes' && <Classes />}
       {id === 'analytics' && <Analytics />}
+      {id === 'events' && <Events />}
       {id === 'mailings' && <Mailings />}
       {description && <section className="panel placeholder"><h2>Раздел в разработке</h2><p>{description}</p></section>}
     </main>

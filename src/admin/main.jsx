@@ -2,13 +2,12 @@ import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import Analytics from './Analytics.jsx'
 import Classes from './Classes.jsx'
+import Events from './Events.jsx'
 import HomeContent from './HomeContent.jsx'
 import Mailings from './Mailings.jsx'
 import TimePicker from './TimePicker.jsx'
-import logo from '../assets/matreshka_doll.svg'
-import Events from './Events.jsx'
-import Mailings from './Mailings.jsx'
 import VisitFormats from './VisitFormats.jsx'
+import logo from '../assets/matreshka_doll.svg'
 import './admin.css'
 
 const groups = [
@@ -18,16 +17,12 @@ const groups = [
     ['tours', '↗', 'Экскурсии', 'Программы, даты и время'],
     ['consultations', '✚', 'Консультации', 'Расписание консультаций'],
     ['events', '☆', 'Мероприятия', 'Афиша, события и участники'],
-    ['tours', '↗', 'Экскурсии и Консультации'],
-    ['events', '☆', 'Мероприятия'],
     ['schedule', '▦', 'Расписание'],
     ['bookings', '☷', 'Бронирования'],
   ] },
   { label: 'Управление', items: [
     ['analytics', '▥', 'Аналитика', 'Популярность занятий, клики и конверсия'],
     ['employees', '♙', 'Сотрудники'],
-    ['analytics', '▥', 'Аналитика'],
-    ['users', '♙', 'Пользователи', 'Сотрудники и права доступа'],
     ['mailings', '✉', 'Рассылки'],
   ] },
 ]
@@ -215,8 +210,6 @@ function Admin() {
     <main>
       <header className="topbar">
         <div><h1>{title}</h1>{id === 'home' && <p>Заявки и расписание</p>}</div>
-        <span className="demo">Демоданные</span>
-        <div><h1>{title}</h1>{id === 'home' && <p>Заявки, расписание и свободные места</p>}</div>
         {id !== 'analytics' && id !== 'tours' && <span className="demo">Демоданные</span>}
       </header>
       {id === 'home' && <Dashboard events={events} onEdit={setEventDraft} />}
@@ -237,7 +230,7 @@ function Admin() {
       {id === 'employees' && <section className="panel"><h2>Администратор</h2><p className="employee-note">Единственный сотрудник с доступом к админ-панели.</p></section>}
       {id === 'analytics' && <Analytics />}
       {id === 'events' && <Events />}
-      {id === 'tours' && <VisitFormats />}
+      {(id === 'tours' || id === 'consultations') && <VisitFormats />}
       {id === 'mailings' && <Mailings />}
       {description && <section className="panel placeholder"><h2>Раздел в разработке</h2><p>{description}</p></section>}
     </main>

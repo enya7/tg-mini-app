@@ -21,6 +21,9 @@ import {
 import { getSlotTimes, getNanniesAt, DAY_VISITS } from "./scheduleData";
 
 import React, { useEffect, useRef, useState } from "react";
+import { ageGroups } from "./classCatalog";
+import { GOOGLE_WEBHOOK_URL } from "./googleWebhook";
+import { collectAnalytics } from "./analytics";
 import "./App.css";
 
 const sections = [
@@ -29,9 +32,6 @@ const sections = [
   { id: "classes", icon: scheduleIcon, label: "Занятия" },
   { id: "doctors", icon: docIcon, label: "Логопед" },
 ];
-
-// Вставьте СЮДА скопированный URL из первого шага!
-const GOOGLE_WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbyi8aXPDtPje2UTndyqWbqVAxnP5SdLdgG9J9N-WfA6smJjedQp0I2JYsymbVPXCuylLA/exec";
 
 // ---------- Telegram и ссылки ----------
 const tgApp = () => window.Telegram?.WebApp;
@@ -253,7 +253,7 @@ function EventsSection() {
 
       <Reveal>
         <div className="events-contacts">
-          <a className="contact-row" href="tel:+79936181618" onClick={callAdmin}>
+          <a className="contact-row" data-analytics="welcome-phone" href="tel:+79936181618" onClick={callAdmin}>
             <img src={phoneIcon} alt="" />
             <span>8 (993) 618-16-18</span>
           </a>
@@ -262,6 +262,7 @@ function EventsSection() {
             href={MAP_URL}
             target="_blank"
             rel="noopener noreferrer"
+            data-analytics="welcome-map"
             onClick={(e) => openExternal(e, MAP_URL)}
           >
             <img src={mapPoint} alt="" />
@@ -336,7 +337,7 @@ function AuthModal({ onSave, onCancel }) {
           />
           <span>
             Я согласен(на) на обработку персональных данных и принимаю{" "}
-            <a href={PRIVACY_URL} onClick={openPrivacy}>
+            <a data-analytics="privacy" href={PRIVACY_URL} onClick={openPrivacy}>
               политику конфиденциальности
             </a>
           </span>
@@ -348,11 +349,12 @@ function AuthModal({ onSave, onCancel }) {
           <button
             className="kg-btn kg-btn-primary"
             onClick={handleSave}
+            data-analytics="profile-save"
             disabled={!agreed}
           >
             Сохранить и записаться
           </button>
-          <button className="kg-btn kg-btn-secondary" onClick={onCancel}>
+          <button className="kg-btn kg-btn-secondary" data-analytics="profile-cancel" onClick={onCancel}>
             Отмена
           </button>
         </div>
@@ -452,7 +454,7 @@ function BookingModal({ params, onClose, onConfirm }) {
   return (
     <div className="cl-overlay" onClick={onClose}>
       <div className="cl-modal" onClick={(e) => e.stopPropagation()}>
-        <button className="cl-close" onClick={onClose}>
+        <button className="cl-close" data-analytics="booking-close" onClick={onClose}>
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M5 5l14 14M19 5L5 19" /></svg>
         </button>
         <h3>{heading}</h3>
@@ -466,6 +468,7 @@ function BookingModal({ params, onClose, onConfirm }) {
               <button
                 key={key}
                 className={`calendar-day ${selectedDate === key ? "active" : ""}`}
+                data-analytics="booking-date"
                 onClick={() => { setSelectedDate(key); setSelectedTime(null); setSelectedNanny(null); }}
               >
                 <span className="calendar-dow">{DOW[dayObj.getDay()]}</span>
@@ -489,6 +492,7 @@ function BookingModal({ params, onClose, onConfirm }) {
                     key={t}
                     disabled={full}
                     className={`time-slot ${selectedTime === t ? "active" : ""}`}
+                    data-analytics="booking-time"
                     onClick={() => { setSelectedTime(t); setSelectedNanny(null); }}
                   >
                     {t}
@@ -508,6 +512,7 @@ function BookingModal({ params, onClose, onConfirm }) {
                   key={n.id}
                   disabled={taken}
                   className={`nanny-card ${selectedNanny?.id === n.id ? "active" : ""}`}
+                  data-analytics="booking-nanny"
                   onClick={() => setSelectedNanny(n)}
                 >
                   <span className="nanny-name">{n.name}</span>
@@ -520,7 +525,7 @@ function BookingModal({ params, onClose, onConfirm }) {
           </div>
         )}
 
-        <button className="kg-btn kg-btn-primary" onClick={handleConfirm} style={{ marginTop: "20px" }}>
+        <button className="kg-btn kg-btn-primary" data-analytics="booking-continue" onClick={handleConfirm} style={{ marginTop: "20px" }}>
           Продолжить
         </button>
       </div>
@@ -562,6 +567,7 @@ function HomeContent({ state, setState, profile, startBooking }) {
             href={MAP_URL}
             target="_blank"
             rel="noopener noreferrer"
+            data-analytics="home-map"
             onClick={(e) => openExternal(e, MAP_URL)}
           >
             Рябиновая ул., 5, корп. 1,
@@ -574,12 +580,13 @@ function HomeContent({ state, setState, profile, startBooking }) {
 
         <p className="phone">
           Телефон:{" "}
-          <a href="tel:+79936181618" onClick={callAdmin}>+7 (993) 618-16-18</a>
+          <a data-analytics="home-phone" href="tel:+79936181618" onClick={callAdmin}>+7 (993) 618-16-18</a>
         </p>
       </div>
 
       <button
         className="tour-btn"
+        data-analytics="tour-booking"
         onClick={() => startBooking("tour", "garden", "Экскурсия по саду")}
       >
         Записаться на экскурсию
@@ -598,7 +605,7 @@ function HomeContent({ state, setState, profile, startBooking }) {
               <p className="booking-title">{b.title}</p>
               <div className="booking-actions">
                 <img className="booking-approved" src={approveIcon} alt="Подтверждено" />
-                <button className="booking-cancel" onClick={() => handleCancel(b)}>Отменить</button>
+                <button className="booking-cancel" data-analytics="booking-cancel" onClick={() => handleCancel(b)}>Отменить</button>
               </div>
             </div>
           ))}
@@ -688,7 +695,7 @@ function KindergartenContent({ startBooking }) {
         <p className="kg-subtitle">Выберите удобный формат:</p>
         <div className="kg-grid">
           {formats.map((f) => (
-            <button key={f.id} className="kg-card" onClick={() => setFormatId(f.id)}>
+            <button key={f.id} className="kg-card" data-analytics={"garden-" + f.id} onClick={() => setFormatId(f.id)}>
               {f.cardLines.map((line) => <span key={line}>{line}</span>)}
               {f.id === "short" && <img className="kg-card-flower" src={flowerRight} alt="" />}
               {f.id === "weekend" && <img className="kg-card-cherry" src={cherry} alt="" />}
@@ -701,7 +708,7 @@ function KindergartenContent({ startBooking }) {
 
   return (
     <div className="kg-page kg-detail">
-      <button className="kg-back" onClick={() => setFormatId(null)}>
+      <button className="kg-back" data-analytics="garden-back" onClick={() => setFormatId(null)}>
         <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 14L4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg>
       </button>
       <div className="page-heading"><h1>Выбор формата</h1></div>
@@ -713,7 +720,7 @@ function KindergartenContent({ startBooking }) {
       {format.price && <p className="kg-price">{format.price}</p>}
       <div className="kg-actions">
         {/* Кнопка теперь открывает модалку бронирования вместо чата */}
-        <button className="kg-btn kg-btn-primary" onClick={() => {
+        <button className="kg-btn kg-btn-primary" data-analytics={"garden-book-" + format.id} onClick={() => {
            if (format.id === "nanny") {
              startBooking("nanny", "nanny", "Няня на час", null, { mode: "nanny" });
            } else {
@@ -724,126 +731,107 @@ function KindergartenContent({ startBooking }) {
         }}>
           {format.cta}
         </button>
-        <button className="kg-btn kg-btn-secondary" onClick={openChat}>Задать вопрос</button>
+        <button className="kg-btn kg-btn-secondary" data-analytics="garden-question" onClick={openChat}>Задать вопрос</button>
       </div>
     </div>
   );
 }
 
 
-/* Занятия */
-
-const ageGroups = [
-  { id: "1-2", label: "1-2 года", items: [] },
-  { id: "2-4", label: "2–4 года", items: [] },
-  {
-    id: "4-5",
-    label: "4–5 лет",
-    items: [
-      {
-        id: "chess",
-        name: "Шахматы",
-        age: "4+",
-        teacher: "ФИО педагога",
-        price: "750 ₽ / занятие",
-        details: [
-          "4+",
-          "Для начинающих и продолжающих",
-          "Педагог с 10-летним опытом",
-          "Логика, внимание и стратегическое мышление",
-        ],
-      },
-      // Для остальных занятий впишите age, teacher, price и details.
-      // Пока поля пустые, на карточке стоят заглушки.
-      { id: "dance", name: "Хореография", age: "", teacher: "", price: "", details: [] },
-      { id: "music", name: "Музыка", age: "", teacher: "", price: "", details: [] },
-      { id: "sand", name: "Песочная анимация", age: "", teacher: "", price: "", details: [] },
-      { id: "science", name: "Научная лаборатория", age: "", teacher: "", price: "", details: [] },
-    ],
-  },
-  { id: "5-6", label: "5–6 лет", items: [] },
-  { id: "6+", label: "6+", items: [] },
-];
-
-// =================================================================
-// 3. Обновленные Занятия (Лента календаря и логика записи)
-// =================================================================
-
-function ClassesContent({ state, startBooking }) {
-  const [ageId, setAgeId] = useState("4-5");
+function ClassesContent({ state, startBooking, onBack }) {
+  const [ageId, setAgeId] = useState(null);
   const [openItem, setOpenItem] = useState(null);
   const [selectedDate, setSelectedDate] = useState(toKey(new Date()));
-  
-  const dates = Array.from({ length: 14 }, (_, i) => {
-    const d = addDays(new Date(), i);
-    return { key: toKey(d), dayObj: d };
-  });
+  const age = ageGroups.find((group) => group.id === ageId);
+  const openChat = () => {
+    const url = "https://t.me/kiraen07";
+    const telegram = window.Telegram?.WebApp;
+    if (telegram?.initData) telegram.openTelegramLink(url);
+    else window.open(url, "_blank", "noopener,noreferrer");
+  };
 
-  const age = ageGroups.find((a) => a.id === ageId);
-  const openChat = () => window.Telegram?.WebApp?.openTelegramLink("https://t.me/kiraen07");
+  const dates = age ? Array.from({ length: 14 }, (_, i) => {
+    const dayObj = addDays(new Date(), i);
+    return { key: toKey(dayObj), dayObj };
+  }) : [];
+
+  const isBooked = (item) => state.list.some(
+    (booking) => booking.kind === "class" && booking.refId === item.id && booking.date === selectedDate
+  );
+  const book = (item) => {
+    setOpenItem(null);
+    startBooking("class", item.id, `Занятие: ${item.name}`, selectedDate);
+  };
+  const bookingButton = (item) => isBooked(item) ? (
+    <button className="cl-action cancel" data-analytics="class-booked" data-class={item.id}
+      onClick={() => alert("Для отмены перейдите в раздел Главная → Расписание")}>Уже записаны</button>
+  ) : (
+    <button className="cl-action" data-analytics="class-booking" data-class={item.id}
+      onClick={() => book(item)}>Записаться</button>
+  );
 
   return (
     <div className="cl-page">
       <div className="page-heading"><h1>Занятия для детей</h1></div>
-      <p className="cl-subtitle">Выберите удобный формат:</p>
+      <p className="cl-subtitle">{age ? `Для возраста ${age.label}` : "Сколько лет ребёнку?"}</p>
 
       <div className="cl-tabs">
-        {ageGroups.map((a) => (
-          <button key={a.id} className={a.id === ageId ? "cl-tab active" : "cl-tab"} onClick={() => setAgeId(a.id)}>
-            {a.label}
+        {ageGroups.map((group) => (
+          <button key={group.id} data-analytics="classes-age" aria-pressed={group.id === ageId}
+            className={group.id === ageId ? "cl-tab active" : "cl-tab"} onClick={() => setAgeId(group.id)}>
+            {group.label}
           </button>
         ))}
+        <button className="cl-tab" onClick={age ? () => setAgeId(null) : onBack}>← Назад</button>
       </div>
 
-      <div className="calendar-strip">
-        {dates.map(({ key, dayObj }) => (
-          <button key={key} className={`calendar-day ${selectedDate === key ? 'active' : ''}`} onClick={() => setSelectedDate(key)}>
-            <span className="calendar-dow">{DOW[dayObj.getDay()]}</span>
-            <span className="calendar-date">{dayObj.getDate()}</span>
-          </button>
-        ))}
-      </div>
-
-      {age.items.length === 0 ? (
-        <p className="cl-empty">Занятия для этого возраста скоро появятся.</p>
+      {age && (age.items.length === 0 ? (
+        <p className="cl-empty">Занятия для этого возраста пока не добавлены.</p>
       ) : (
-        <ul className="cl-list">
-          {age.items.map((item) => {
-            const isBooked = state.list.some(b => b.kind === "class" && b.refId === item.id && b.date === selectedDate);
-            return (
-              <li key={item.id} className="cl-card">
-                {isBooked && <img className="cl-booked-icon" src={approveIcon} alt="Записан" />}
-                <button className="cl-card-name" onClick={() => setOpenItem(item)}>
-                  {item.name} <span>{item.age || "..+"}</span>
+        <>
+          <div className="calendar-strip">
+            {dates.map(({ key, dayObj }) => (
+              <button key={key} className={`calendar-day ${selectedDate === key ? "active" : ""}`}
+                data-analytics="classes-date" aria-pressed={selectedDate === key} onClick={() => setSelectedDate(key)}>
+                <span className="calendar-dow">{DOW[dayObj.getDay()]}</span>
+                <span className="calendar-date">{dayObj.getDate()}</span>
+              </button>
+            ))}
+          </div>
+
+          <ul className="cl-list">
+            {age.items.map((item) => (
+              <li className="cl-card" key={item.id}>
+                {isBooked(item) && <img className="cl-booked-icon" src={approveIcon} alt="Записан" />}
+                <button className="cl-card-name" data-analytics="class-details" data-class={item.id} onClick={() => setOpenItem(item)}>
+                  {item.icon} {item.name} {item.age && <span>{item.age}</span>}
                 </button>
-                <p className="cl-teacher">({item.teacher || "ФИО педагога"})</p>
                 <div className="cl-card-bottom">
-                  <span className="cl-card-price">{item.price || "... ₽"}</span>
-                  {isBooked ? (
-                     <button className="cl-action cancel" onClick={() => alert("Для отмены перейдите в раздел Главная -> Расписание")}>Уже записаны</button>
-                  ) : (
-                     <button className="cl-action" onClick={() => startBooking("class", item.id, `Занятие: ${item.name}`, selectedDate)}>
-                       Записаться
-                     </button>
-                  )}
+                  {item.price && <span className="cl-card-price">{item.price}</span>}
+                  {bookingButton(item)}
                 </div>
               </li>
-            );
-          })}
-        </ul>
-      )}
+            ))}
+          </ul>
+        </>
+      ))}
 
       {openItem && (
         <div className="cl-overlay" onClick={() => setOpenItem(null)}>
-          <div className="cl-modal" onClick={(e) => e.stopPropagation()}>
-            <button className="cl-close" onClick={() => setOpenItem(null)}>
-              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M5 5l14 14M19 5L5 19" /></svg>
-            </button>
-            <h3>{openItem.name}</h3>
-            {openItem.details.length > 0 ? (
-              <ul className="cl-details">{openItem.details.map((d) => <li key={d}>{d}</li>)}</ul>
-            ) : <p className="cl-details-empty">Подробности уточняйте у администратора.</p>}
-            <button className="kg-btn kg-btn-secondary" onClick={openChat}>Задать вопрос</button>
+          <div className="cl-modal" role="dialog" aria-modal="true" aria-labelledby="class-detail-title"
+            onClick={(event) => event.stopPropagation()}>
+            <h3 id="class-detail-title">{openItem.name}{openItem.age && ` • ${openItem.age}`}</h3>
+            {openItem.details?.length > 0 && (
+              <ul className="cl-details">{openItem.details.map((detail) => <li key={detail}>{detail}</li>)}</ul>
+            )}
+            {openItem.price && <p className="cl-card-price">{openItem.price}</p>}
+            <p>Записать ребёнка?</p>
+            <div className="kg-actions">
+              {bookingButton(openItem)}
+              <button className="kg-btn kg-btn-secondary" data-analytics="class-question" data-class={openItem.id}
+                onClick={openChat}>Задать вопрос</button>
+              <button className="kg-btn kg-btn-secondary" data-analytics="class-close" onClick={() => setOpenItem(null)}>← Назад</button>
+            </div>
           </div>
         </div>
       )}
@@ -905,14 +893,14 @@ function SpecialistsContent({ startBooking }) {
       <p className="lg-subtitle">Выберите удобный формат:</p>
       <div className="lg-choices">
         {specialists.map((s) => (
-          <button key={s.id} className="lg-choice" onClick={() => setOpenId(s.id)}>{s.button}</button>
+          <button key={s.id} className="lg-choice" data-analytics={"specialist-" + s.id} onClick={() => setOpenId(s.id)}>{s.button}</button>
         ))}
       </div>
 
       {spec && (
         <div className="cl-overlay" onClick={() => setOpenId(null)}>
           <div className="cl-modal lg-modal" onClick={(e) => e.stopPropagation()}>
-            <button className="cl-close" onClick={() => setOpenId(null)}>
+            <button className="cl-close" data-analytics="specialist-close" onClick={() => setOpenId(null)}>
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M5 5l14 14M19 5L5 19" /></svg>
             </button>
             <h3>{spec.title}</h3>
@@ -924,6 +912,7 @@ function SpecialistsContent({ startBooking }) {
               {spec.actions.map((a) => (
                 <button
                   key={a.label}
+                  data-analytics={a.kind === "primary" && spec.id !== "unknown" ? "specialist-book-" + spec.id : "specialist-question"}
                   className={a.kind === "primary" ? "kg-btn kg-btn-primary" : "kg-btn kg-btn-secondary"}
                   onClick={() => {
                     if (a.kind === "primary" && spec.id !== "unknown") {
@@ -1016,7 +1005,7 @@ function MainScreen({ state, setState, profile, setProfile }) {
       <main className={activeSection === "home" ? "content-area" : "content-area static"} key={activeSection}>
         {activeSection === "home" && <HomeContent state={state} setState={setState} profile={profile} startBooking={startBooking} />}
         {activeSection === "kindergarten" && <KindergartenContent startBooking={startBooking} />}
-        {activeSection === "classes" && <ClassesContent state={state} startBooking={startBooking} />}
+        {activeSection === "classes" && <ClassesContent state={state} startBooking={startBooking} onBack={() => setActiveSection("home")} />}
         {activeSection === "doctors" && <SpecialistsContent startBooking={startBooking} />}
       </main>
       
@@ -1024,6 +1013,7 @@ function MainScreen({ state, setState, profile, setProfile }) {
         {sections.map((section) => (
           <button
             key={section.id}
+            data-analytics={"nav-" + section.id}
             className={activeSection === section.id ? "nav-item active" : "nav-item"}
             onClick={() => setActiveSection(section.id)}
           >
@@ -1044,6 +1034,8 @@ const ALL_IMAGES = [
 
 export default function App() {
   const [screen, setScreen] = useState("splash");
+
+  useEffect(collectAnalytics, []);
 
   useEffect(() => {
     ALL_IMAGES.forEach((src) => {

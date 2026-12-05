@@ -150,3 +150,13 @@ select, .month-controls button, .menu-toggle { background: #f8f5fb; border: 1px 
 @media (max-width: 850px) {
   .classes-filters, .classes-fields { grid-template-columns: 1fr; }
 }
+
+.analytics-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.analytics-controls p, .analytics-table small { color: #655a75; font-size: 13px; }
+.analytics-order { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 14px; }
+.analytics-table { width: 100%; border-collapse: collapse; font-size: 14px; overflow-wrap: anywhere; }
+.analytics-table th, .analytics-table td { padding: 9px 5px; border-bottom: 1px solid #ede8f2; text-align: right; }
+.analytics-table th:first-child { text-align: left; }
+.analytics-table tbody th { font-weight: 500; }
+.analytics-table td { font-variant-numeric: tabular-nums; }
+.analytics-table small { display: block; }

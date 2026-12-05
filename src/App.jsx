@@ -15,10 +15,11 @@ import approveIcon from "./assets/approve.svg";
 import { 
   loadState, saveState, loadProfile, saveProfile, 
   checkBooking, checkCancel, makeBookingId, 
-  addDays, toKey, formatShortDate, pruneState,
-  slotStart, weekdayOf, MIN_LEAD_HOURS
+  addDays, fromKey, toKey, formatShortDate, pruneState,
+  slotStart, visitSlotStart, MIN_LEAD_HOURS, MAX_DAYS_AHEAD
 } from "./bookingStore";
-import { getSlotTimes, getNanniesAt, DAY_VISITS } from "./scheduleData";
+import { getSlotTimes, getNanniesAt } from "./scheduleData";
+import { fetchFormats, formats as visitFormats, formatTimes, GOOGLE_WEBHOOK_URL } from "./visitFormats";
 
 import React, { useEffect, useRef, useState } from "react";
 import "./App.css";
@@ -29,9 +30,6 @@ const sections = [
   { id: "classes", icon: scheduleIcon, label: "Занятия" },
   { id: "doctors", icon: docIcon, label: "Логопед" },
 ];
-
-// Вставьте СЮДА скопированный URL из первого шага!
-const GOOGLE_WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbyi8aXPDtPje2UTndyqWbqVAxnP5SdLdgG9J9N-WfA6smJjedQp0I2JYsymbVPXCuylLA/exec";
 
 // ---------- Telegram и ссылки ----------
 const tgApp = () => window.Telegram?.WebApp;
@@ -83,6 +81,7 @@ async function sendToSheet(action, booking, profile) {
   p.append("tg_id", String(tgUserId()));
   p.append("tg_username", tgUsername());
   p.append("consent", profile?.consentAt || "");
+  if (booking.visitRevision !== undefined) p.append("visit_revision", String(booking.visitRevision));
 
   try {
     const res = await fetch(GOOGLE_WEBHOOK_URL, {
@@ -365,7 +364,6 @@ function AuthModal({ onSave, onCancel }) {
 // =================================================================
 // Универсальное модальное окно записи.
 // mode "time"  : дата + время (экскурсия, занятия, специалисты)
-// mode "day"   : только день (сад: полный день, кратковременного, выходного дня)
 // mode "nanny" : дата + время + выбор няни (занятые няни недоступны)
 // =================================================================
 const DOW = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
@@ -375,37 +373,47 @@ function BookingModal({ params, onClose, onConfirm }) {
   const now = new Date();
   const minMs = MIN_LEAD_HOURS * 3600 * 1000;
 
-  const allDates = Array.from({ length: 21 }, (_, i) => {
-    const d = addDays(new Date(), i);
-    return { key: toKey(d), dayObj: d };
-  });
-  const dates =
-    mode === "day"
-      ? allDates.filter(
-          ({ key, dayObj }) =>
-            params.days.includes(weekdayOf(dayObj)) &&
-            slotStart(key, params.start) - now >= minMs
-        )
-      : allDates;
-
-  const [selectedDate, setSelectedDate] = useState(
-    params.initialDate || (mode === "day" ? dates[0]?.key : toKey(new Date())) || null
-  );
+  const visit = visitFormats.find((format) => format.kind === params.kind && format.id === params.refId);
+  const [availability, setAvailability] = useState(null);
+  const [loadError, setLoadError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [chosenDate, setSelectedDate] = useState(params.initialDate || null);
   const [selectedTime, setSelectedTime] = useState(null);
   const [selectedNanny, setSelectedNanny] = useState(null);
-  const [busy, setBusy] = useState(mode === "nanny" ? null : []); // null = загружаем
+  const [busy, setBusy] = useState(mode === "nanny" ? null : []);
 
   useEffect(() => {
     if (mode === "nanny") fetchBusyIds().then(setBusy);
   }, [mode]);
 
-  // Время, которое ещё можно выбрать (с учётом «не позднее чем за N часов»)
-  const times =
-    mode === "day" || !selectedDate
-      ? []
-      : getSlotTimes(params.kind, params.refId, selectedDate).filter(
-          (t) => slotStart(selectedDate, t) - now >= minMs
-        );
+  useEffect(() => {
+    if (!visit) return;
+    const controller = new AbortController();
+    fetchFormats(visit.id, controller.signal)
+      .then(setAvailability)
+      .catch((error) => {
+        if (!controller.signal.aborted) setLoadError(error.message);
+      });
+    return () => controller.abort();
+  }, [visit, attempt]);
+
+  const format = visit && (availability?.formats[visit.id] ?? visit);
+  const title = format
+    ? (format.kind === "tour" ? "Экскурсия: " : "Консультация: ") + format.title
+    : params.title;
+  const busyVisits = new Set(availability?.busy);
+  const today = visit ? fromKey(new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Moscow" }).format(now)) : now;
+  const dates = Array.from({ length: visit ? MAX_DAYS_AHEAD + 1 : 21 }, (_, index) => {
+    const dayObj = addDays(today, index);
+    const key = toKey(dayObj);
+    const times = visit ? (availability ? formatTimes(format, key, busyVisits) : []) : getSlotTimes(params.kind, params.refId, key);
+    return { key, dayObj, times: times.filter((time) => {
+      const lead = (visit ? visitSlotStart(key, time) : slotStart(key, time)) - now;
+      return lead >= minMs && (!visit || lead <= MAX_DAYS_AHEAD * 24 * 3600 * 1000);
+    }) };
+  }).filter((date) => !visit || date.times.length > 0);
+  const selectedDate = chosenDate ?? dates[0]?.key;
+  const times = dates.find((date) => date.key === selectedDate)?.times ?? [];
 
   const isNannyBusy = (n, time) =>
     (busy || []).includes(
@@ -415,18 +423,7 @@ function BookingModal({ params, onClose, onConfirm }) {
     getNanniesAt(selectedDate, time).filter((n) => !isNannyBusy(n, time));
 
   const handleConfirm = () => {
-    if (mode === "day") {
-      if (!selectedDate) return alert("Пожалуйста, выберите день");
-      return onConfirm({
-        kind: params.kind,
-        refId: params.refId,
-        title: params.title,
-        date: selectedDate,
-        time: params.start,
-        allDay: true,
-      });
-    }
-    if (!selectedTime) return alert("Пожалуйста, выберите время");
+    if (!times.includes(selectedTime)) return alert("Пожалуйста, выберите доступное время");
     if (mode === "nanny") {
       if (!selectedNanny) return alert("Пожалуйста, выберите няню");
       return onConfirm({
@@ -440,14 +437,15 @@ function BookingModal({ params, onClose, onConfirm }) {
     onConfirm({
       kind: params.kind,
       refId: params.refId,
-      title: params.title,
+      title,
       date: selectedDate,
       time: selectedTime,
+      ...(visit && { visitRevision: format.revision ?? 0 }),
     });
   };
 
   const heading =
-    mode === "day" ? "Выберите день" : mode === "nanny" ? "Выберите время и няню" : "Выберите время";
+    mode === "nanny" ? "Выберите время и няню" : "Выберите время";
 
   return (
     <div className="cl-overlay" onClick={onClose}>
@@ -456,9 +454,20 @@ function BookingModal({ params, onClose, onConfirm }) {
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M5 5l14 14M19 5L5 19" /></svg>
         </button>
         <h3>{heading}</h3>
-        <p className="kg-paragraph">{params.title}</p>
+        <p className="kg-paragraph">{title}</p>
+        {format && <p className="kg-paragraph">{format.description}</p>}
 
-        {dates.length === 0 ? (
+        {loadError ? (
+          <div role="alert">
+            <p className="cl-empty">{loadError}</p>
+            <button className="kg-btn kg-btn-secondary" onClick={() => {
+              setLoadError("");
+              setAttempt((current) => current + 1);
+            }}>Повторить</button>
+          </div>
+        ) : visit && !availability ? (
+          <p className="cl-empty" role="status">Загружаем расписание…</p>
+        ) : dates.length === 0 ? (
           <p className="cl-empty">Нет доступных дней. Позвоните администратору.</p>
         ) : (
           <div className="calendar-strip" style={{ marginTop: 0, paddingBottom: 0 }}>
@@ -475,7 +484,7 @@ function BookingModal({ params, onClose, onConfirm }) {
           </div>
         )}
 
-        {mode !== "day" && (
+        {dates.length > 0 && (
           <div className="time-slots">
             {busy === null ? (
               <p className="cl-empty" style={{ marginTop: "10px" }}>Загружаем свободное время…</p>
@@ -520,7 +529,7 @@ function BookingModal({ params, onClose, onConfirm }) {
           </div>
         )}
 
-        <button className="kg-btn kg-btn-primary" onClick={handleConfirm} style={{ marginTop: "20px" }}>
+        <button className="kg-btn kg-btn-primary" onClick={handleConfirm} disabled={!times.includes(selectedTime) || (mode === "nanny" && !selectedNanny)} style={{ marginTop: "20px" }}>
           Продолжить
         </button>
       </div>
@@ -533,7 +542,7 @@ function BookingModal({ params, onClose, onConfirm }) {
 // 2. Главная страница (Вывод активных записей)
 // =================================================================
 
-function HomeContent({ state, setState, profile, startBooking }) {
+function HomeContent({ state, setState, profile, openTours }) {
   const handleCancel = (booking) => {
     const error = checkCancel(booking);
     if (error) return alert(error);
@@ -580,7 +589,7 @@ function HomeContent({ state, setState, profile, startBooking }) {
 
       <button
         className="tour-btn"
-        onClick={() => startBooking("tour", "garden", "Экскурсия по саду")}
+        onClick={openTours}
       >
         Записаться на экскурсию
       </button>
@@ -717,9 +726,7 @@ function KindergartenContent({ startBooking }) {
            if (format.id === "nanny") {
              startBooking("nanny", "nanny", "Няня на час", null, { mode: "nanny" });
            } else {
-             // сад: выбираем только день (дни и начало в scheduleData.js → DAY_VISITS)
-             startBooking("tour", format.id, `Экскурсия: ${format.title}`, null,
-               { mode: "day", ...DAY_VISITS[format.id] });
+             startBooking("tour", format.id, format.title);
            }
         }}>
           {format.cta}
@@ -927,8 +934,7 @@ function SpecialistsContent({ startBooking }) {
                   className={a.kind === "primary" ? "kg-btn kg-btn-primary" : "kg-btn kg-btn-secondary"}
                   onClick={() => {
                     if (a.kind === "primary" && spec.id !== "unknown") {
-                       // Кнопка записывает через универсальный компонент
-                       startBooking("specialist", spec.id, `Прием: ${spec.title}`);
+                       startBooking("specialist", spec.id, spec.title);
                     } else {
                        openChat();
                     }
@@ -992,12 +998,13 @@ function MainScreen({ state, setState, profile, setProfile }) {
     const res = await sendToSheet("book", slot, userProfile);
     setSaving(false);
 
-    // Няню могли забронировать за секунды до нас
+    if (slot.visitRevision !== undefined && (res.status === "busy" || res.status === "unavailable")) {
+      return alert("Расписание изменилось или время уже занято. Откройте форму записи и выберите время заново.");
+    }
     if (res.status === "busy") {
       return alert("Эту няню на выбранное время уже забронировали. Выберите другую няню или другое время.");
     }
-    // Няню без подтверждения таблицы не бронируем, иначе возможны двойные записи
-    if (slot.kind === "nanny" && res.status !== "success") {
+    if ((slot.kind === "nanny" || slot.visitRevision !== undefined) && res.status !== "success") {
       return alert("Не удалось подтвердить бронь. Проверьте интернет и попробуйте ещё раз.");
     }
 
@@ -1014,7 +1021,7 @@ function MainScreen({ state, setState, profile, setProfile }) {
       {showAuth && <AuthModal onSave={handleAuthSave} onCancel={() => setShowAuth(false)} />}
 
       <main className={activeSection === "home" ? "content-area" : "content-area static"} key={activeSection}>
-        {activeSection === "home" && <HomeContent state={state} setState={setState} profile={profile} startBooking={startBooking} />}
+        {activeSection === "home" && <HomeContent state={state} setState={setState} profile={profile} openTours={() => setActiveSection("kindergarten")} />}
         {activeSection === "kindergarten" && <KindergartenContent startBooking={startBooking} />}
         {activeSection === "classes" && <ClassesContent state={state} startBooking={startBooking} />}
         {activeSection === "doctors" && <SpecialistsContent startBooking={startBooking} />}

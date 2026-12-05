@@ -51,8 +51,11 @@ function handle(e) {
     if (e && e.postData && e.postData.type === "application/json") {
       try { p = JSON.parse(e.postData.contents); } catch (err) {}
     }
-    var sheet = getSheet();
     var action = p.action || "";
+    if (action === "visit_formats") return json(visitFormats(p.format_id));
+    if (action === "save_visit_format" && e && e.postData) return json(saveVisitFormat(p));
+
+    var sheet = getSheet();
 
     if (action === "busy") {
       return json({ status: "success", busy: busyNannyIds(sheet) });
@@ -62,6 +65,8 @@ function handle(e) {
       return json({ status: "success" });
     }
     if (action === "book") {
+      var status = visitBookingStatus(sheet, p);
+      if (status) return json({ status: status });
       var result = bookBooking(sheet, p);
       return json({ status: result === "busy" ? "busy" : "success" });
     }
@@ -71,6 +76,119 @@ function handle(e) {
   } finally {
     lock.releaseLock();
   }
+}
+
+var VISIT_FORMAT_KINDS = { full: "tour", weekend: "tour", short: "tour", neuro: "specialist", speech: "specialist" };
+
+function isVisitFormat(id) {
+  return Object.prototype.hasOwnProperty.call(VISIT_FORMAT_KINDS, id);
+}
+
+function readVisitFormat(properties, id) {
+  return JSON.parse(properties.getProperty("VISIT_FORMAT_" + id) || "null");
+}
+
+function visitFormats(id) {
+  if (id && !isVisitFormat(id)) return { status: "invalid" };
+  var properties = PropertiesService.getScriptProperties();
+  var formats = {};
+  (id ? [id] : Object.keys(VISIT_FORMAT_KINDS)).forEach(function (key) {
+    var format = readVisitFormat(properties, key);
+    if (format) formats[key] = format;
+  });
+  var busy = [];
+  if (id) {
+    var sheet = getSheet();
+    var last = sheet.getLastRow();
+    var prefix = VISIT_FORMAT_KINDS[id] + ":" + id + ":";
+    var today = todayIso();
+    if (last > 1) {
+      sheet.getRange(2, C.DATE, last - 1, C.ID - C.DATE + 1).getValues().forEach(function (row) {
+        var bookingId = String(row[C.ID - C.DATE]);
+        if (row[C.STATUS - C.DATE] === "Записан" && bookingId.indexOf(prefix) === 0 && cellIso(row[0]) >= today) {
+          busy.push(bookingId);
+        }
+      });
+    }
+  }
+  return { status: "success", formats: formats, busy: busy };
+}
+
+function validVisitDay(day) {
+  if (typeof day !== "string") return false;
+  if (/^[1-7]$/.test(day)) return true;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  var date = new Date(day + "T00:00:00Z");
+  return !isNaN(date.getTime()) && date.toISOString().slice(0, 10) === day;
+}
+
+function saveVisitFormat(p) {
+  var properties = PropertiesService.getScriptProperties();
+  var key = properties.getProperty("VISIT_ADMIN_KEY");
+  if (!key || key !== p.key) return { status: "forbidden" };
+
+  var input = JSON.parse(p.format || "null");
+  if (!input || !isVisitFormat(input.id) || typeof input.title !== "string" ||
+      typeof input.description !== "string" || !Array.isArray(input.slots) || input.slots.length > 100) {
+    return { status: "invalid" };
+  }
+  var title = input.title.trim(), description = input.description.trim();
+  if (!title || title.length > 100 || !description || description.length > 1000) return { status: "invalid" };
+
+  var seen = {};
+  var valid = input.slots.every(function (slot) {
+    if (!slot || !validVisitDay(slot.day) || typeof slot.time !== "string" ||
+        !/^([01]\d|2[0-3]):[0-5]\d$/.test(slot.time)) return false;
+    var slotKey = slot.day + " " + slot.time;
+    if (seen[slotKey]) return false;
+    seen[slotKey] = true;
+    return true;
+  });
+  if (!valid) return { status: "invalid" };
+
+  var previous = readVisitFormat(properties, input.id);
+  var revision = previous ? previous.revision : 0;
+  if (input.revision !== revision) return { status: "conflict" };
+
+  var format = {
+    id: input.id,
+    title: title,
+    description: description,
+    slots: input.slots.map(function (slot) { return { day: slot.day, time: slot.time }; }),
+    revision: revision + 1
+  };
+  properties.setProperty("VISIT_FORMAT_" + format.id, JSON.stringify(format));
+  return { status: "success", format: format };
+}
+
+function visitBookingStatus(sheet, p) {
+  var parts = String(p.id || "").split(":");
+  var kind = parts[0], id = parts[1];
+  if (!isVisitFormat(id) || VISIT_FORMAT_KINDS[id] !== kind) return "";
+
+  if (typeof p.date !== "string" || p.date.length !== 10 || !validVisitDay(p.date) ||
+      typeof p.time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(p.time)) return "unavailable";
+  var expected = [kind, id, p.date, p.time].join(":");
+  var start = startOf(p.date, p.time).getTime();
+  if (expected !== p.id || !isFinite(start) || start - Date.now() < 2 * 3600000) return "unavailable";
+
+  var existing = findActiveRow(sheet, expected);
+  if (existing) {
+    var tg = String(sheet.getRange(existing, C.TG).getValue());
+    var phone = String(sheet.getRange(existing, C.PHONE).getValue());
+    return (p.tg_id ? tg === String(p.tg_id) : phone && phone === p.phone) ? "success" : "busy";
+  }
+
+  var format = readVisitFormat(PropertiesService.getScriptProperties(), id);
+  if (p.visit_revision !== undefined && Number(p.visit_revision) !== (format ? format.revision : 0)) return "unavailable";
+  if (!format) return "";
+  var weekday = new Date(p.date + "T12:00:00Z").getUTCDay() || 7;
+  var available = format.slots.some(function (slot) {
+    return slot.time === p.time && (slot.day === p.date || slot.day === String(weekday));
+  });
+  if (!available) return "unavailable";
+  p.title = (kind === "tour" ? "Экскурсия: " : "Консультация: ") + format.title;
+  return "";
 }
 
 function json(obj) {

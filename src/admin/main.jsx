@@ -2,13 +2,14 @@ import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import Classes from './Classes.jsx'
 import Mailings from './Mailings.jsx'
+import VisitFormats from './VisitFormats.jsx'
 import './admin.css'
 
 const groups = [
   { items: [['home', '⌂', 'Главная'], ['content', '▤', 'Контент сайта', 'Главная страница, страницы, новости, статьи, услуги и цены']] },
   { label: 'Программы', items: [
     ['classes', '◇', 'Занятия'],
-    ['tours', '↗', 'Экскурсии', 'Программы, даты и время'],
+    ['tours', '↗', 'Экскурсии и Консультации'],
     ['events', '☆', 'Мероприятия', 'Афиша, события и участники'],
     ['schedule', '▦', 'Расписание'],
     ['bookings', '☷', 'Бронирования'],
@@ -156,12 +157,13 @@ function Admin() {
     <main>
       <header className="topbar">
         <div><h1>{title}</h1>{id === 'home' && <p>Заявки, расписание и свободные места</p>}</div>
-        <span className="demo">Демоданные</span>
+        {id !== 'tours' && <span className="demo">Демоданные</span>}
       </header>
       {id === 'home' && <Dashboard />}
       {id === 'schedule' && <Calendar />}
       {id === 'bookings' && <Bookings key={route} onlyNew={route === '#bookings?new'} />}
       {id === 'classes' && <Classes />}
+      {id === 'tours' && <VisitFormats />}
       {id === 'mailings' && <Mailings />}
       {description && <section className="panel placeholder"><h2>Раздел в разработке</h2><p>{description}</p></section>}
     </main>

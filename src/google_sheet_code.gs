@@ -31,10 +31,10 @@ var ADMIN_PHONE = "+7 (993) 618-16-18";
 // Номера колонок
 var C = { CREATED: 1, NAME: 2, PHONE: 3, TITLE: 4, DATE: 5, TIME: 6, STATUS: 7,
           CANCELLED: 8, TG: 9, ID: 10, CONSENT: 11, REM_DAY: 12, REM_NEAR: 13,
-          ALLDAY: 14, NICK: 15 };
+          ALLDAY: 14, NICK: 15, CLASS_ANALYTICS: 16, TOUR_ANALYTICS: 17 };
 var HEADERS = ["Создано", "Имя", "Телефон", "Что", "Дата", "Время", "Статус",
                "Отменено", "Telegram ID", "ID записи", "Согласие на ПДн",
-               "Напоминание за сутки", "Напоминание за 2 часа", "Весь день", "Ник Telegram"];
+               "Напоминание за сутки", "Напоминание за 2 часа", "Весь день", "Ник Telegram", "Дата и ID занятия для аналитики", "Дата и ID экскурсии для аналитики"];
 
 /* ---------- Приём запросов от мини-приложения ---------- */
 function doPost(e) { return handle(e); }
@@ -51,8 +51,13 @@ function handle(e) {
     if (e && e.postData && e.postData.type === "application/json") {
       try { p = JSON.parse(e.postData.contents); } catch (err) {}
     }
-    var sheet = getSheet();
     var action = p.action || "";
+    if (action === "analytics_clicks" && e && e.postData) return json(saveAnalyticsClicks(p.events));
+    if (action === "analytics_report") return json(analyticsReport(p.days));
+    if (action === "visit_formats") return json(visitFormats(p.format_id));
+    if (action === "save_visit_format" && e && e.postData) return json(saveVisitFormat(p));
+
+    var sheet = getSheet();
 
     if (action === "busy") {
       return json({ status: "success", busy: busyNannyIds(sheet) });
@@ -62,6 +67,8 @@ function handle(e) {
       return json({ status: "success" });
     }
     if (action === "book") {
+      var status = visitBookingStatus(sheet, p);
+      if (status) return json({ status: status });
       var result = bookBooking(sheet, p);
       return json({ status: result === "busy" ? "busy" : "success" });
     }
@@ -71,6 +78,262 @@ function handle(e) {
   } finally {
     lock.releaseLock();
   }
+}
+
+var ANALYTICS_SHEET = "Аналитика";
+var ANALYTICS_HEADERS = ["Дата (МСК)", "Кнопка", "ID занятия", "Нажатия"];
+var ANALYTICS_BUTTONS = [
+  "welcome-phone", "home-phone", "welcome-map", "home-map", "nav-home", "nav-kindergarten",
+  "nav-classes", "nav-doctors", "privacy", "profile-save",
+  "profile-cancel", "booking-close", "booking-date", "booking-time",
+  "booking-nanny", "booking-continue", "booking-cancel", "tour-booking", "tour-formats",
+  "garden-full", "garden-short", "garden-weekend", "garden-nanny",
+  "garden-back", "garden-book-full", "garden-book-short", "garden-book-weekend",
+  "garden-book-nanny", "garden-question", "classes-age", "classes-date",
+  "class-details", "class-booking", "class-booked", "class-close",
+  "class-question", "specialist-speech", "specialist-neuro", "specialist-unknown",
+  "specialist-close", "specialist-book-speech", "specialist-book-neuro", "specialist-question"
+];
+var ANALYTICS_CLASS_BUTTONS = ["class-details", "class-booking", "class-booked", "class-question"];
+var CLASS_ANALYTICS_ID = /^[a-z][a-z0-9_-]{0,39}$/;
+var TOUR_ANALYTICS_IDS = ["garden", "full", "short", "weekend"];
+var TOUR_ANALYTICS_BUTTONS = {
+  "tour-booking": "garden",
+  "garden-book-full": "full",
+  "garden-book-short": "short",
+  "garden-book-weekend": "weekend"
+};
+
+var TOUR_ANALYTICS_CARD_BUTTONS = {
+  "garden-full": "full",
+  "garden-short": "short",
+  "garden-weekend": "weekend"
+};
+
+function classAnalyticsKey(bookingId, created) {
+  var match = /^class:([^:]+):/.exec(bookingId);
+  if (!match || !CLASS_ANALYTICS_ID.test(match[1])) return "";
+  return Utilities.formatDate(created, TZ, "yyyy-MM-dd") + ":" + match[1];
+}
+
+function tourAnalyticsKey(bookingId, created) {
+  var match = /^tour:([^:]+):/.exec(bookingId);
+  if (!match || TOUR_ANALYTICS_IDS.indexOf(match[1]) === -1) return "";
+  return Utilities.formatDate(created, TZ, "yyyy-MM-dd") + ":" + match[1];
+}
+
+function saveAnalyticsClicks(raw) {
+  var events;
+  try { events = JSON.parse(raw || "[]"); }
+  catch (error) { return { status: "invalid" }; }
+  if (!Array.isArray(events) || !events.length || events.length > 40) return { status: "invalid" };
+
+  var counts = Object.create(null);
+  var valid = events.every(function (event) {
+    if (!Array.isArray(event) || event.length !== 2) return false;
+    var button = event[0], classId = event[1];
+    if (ANALYTICS_BUTTONS.indexOf(button) === -1 || typeof classId !== "string") return false;
+    var needsClass = ANALYTICS_CLASS_BUTTONS.indexOf(button) !== -1;
+    if (needsClass ? !CLASS_ANALYTICS_ID.test(classId) : classId !== "") return false;
+    var key = button + ":" + classId;
+    counts[key] = (counts[key] || 0) + 1;
+    return true;
+  });
+  if (!valid) return { status: "invalid" };
+
+  var today = todayIso();
+  var rows = Object.keys(counts).map(function (key) {
+    var parts = key.split(":");
+    return [today, parts[0], parts[1], counts[key]];
+  });
+  var spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = spreadsheet.getSheetByName(ANALYTICS_SHEET) || spreadsheet.insertSheet(ANALYTICS_SHEET);
+  var last = sheet.getLastRow();
+  if (!last) {
+    sheet.getRange(1, 1, 1, ANALYTICS_HEADERS.length).setValues([ANALYTICS_HEADERS]).setFontWeight("bold");
+    sheet.setFrozenRows(1);
+    last = 1;
+  }
+  if (last + rows.length > sheet.getMaxRows()) {
+    sheet.insertRowsAfter(sheet.getMaxRows(), Math.max(100, rows.length));
+  }
+  sheet.getRange(last + 1, 1, rows.length, 3).setNumberFormat("@");
+  sheet.getRange(last + 1, 1, rows.length, ANALYTICS_HEADERS.length).setValues(rows);
+  return { status: "success" };
+}
+
+function analyticsReport(days) {
+  if (["1", "7", "30", "90"].indexOf(String(days)) === -1) return { status: "invalid" };
+  var today = todayIso();
+  var from = new Date(today + "T00:00:00Z");
+  from.setUTCDate(from.getUTCDate() - Number(days) + 1);
+  var first = from.toISOString().slice(0, 10);
+
+  var spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
+  var clickSheet = spreadsheet.getSheetByName(ANALYTICS_SHEET);
+  var bookingSheet = spreadsheet.getSheetByName(SHEET_NAME);
+  var buttons = Object.create(null);
+  var classes = Object.create(null);
+  var tours = Object.create(null);
+  var inPeriod = function (date) { return date >= first && date <= today; };
+  function activity(items, id) {
+    if (!items[id]) items[id] = { id: id, clicks: 0, bookings: 0 };
+    return items[id];
+  }
+  function countBooking(value, items, validId) {
+    var entry = String(value || "").split(":");
+    if (entry.length === 2 && inPeriod(entry[0]) && validId(entry[1])) activity(items, entry[1]).bookings++;
+  }
+
+  if (clickSheet && clickSheet.getLastRow() > 1) {
+    clickSheet.getRange(2, 1, clickSheet.getLastRow() - 1, ANALYTICS_HEADERS.length).getValues().forEach(function (row) {
+      if (!inPeriod(cellIso(row[0])) || ANALYTICS_BUTTONS.indexOf(row[1]) === -1) return;
+      var classId = String(row[2] || "");
+      var count = Number(row[3]);
+      if (!Number.isSafeInteger(count) || count < 1) return;
+      var key = row[1] + ":" + classId;
+      if (!buttons[key]) buttons[key] = { id: row[1], classId: classId, clicks: 0 };
+      buttons[key].clicks += count;
+      if (row[1] === "class-booking" && CLASS_ANALYTICS_ID.test(classId)) activity(classes, classId).clicks += count;
+      var tourId = TOUR_ANALYTICS_BUTTONS[row[1]];
+      if (tourId) activity(tours, tourId).clicks += count;
+      var openedTour = TOUR_ANALYTICS_CARD_BUTTONS[row[1]];
+      if (openedTour) {
+        var tour = activity(tours, openedTour);
+        tour.opens = (tour.opens || 0) + count;
+      }
+    });
+  }
+
+  if (bookingSheet && bookingSheet.getLastRow() > 1 && bookingSheet.getMaxColumns() >= C.CLASS_ANALYTICS) {
+    var width = bookingSheet.getMaxColumns() >= C.TOUR_ANALYTICS ? 2 : 1;
+    bookingSheet.getRange(2, C.CLASS_ANALYTICS, bookingSheet.getLastRow() - 1, width).getValues().forEach(function (row) {
+      countBooking(row[0], classes, function (id) { return CLASS_ANALYTICS_ID.test(id); });
+      countBooking(row[1], tours, function (id) { return TOUR_ANALYTICS_IDS.indexOf(id) !== -1; });
+    });
+  }
+
+  return {
+    status: "success",
+    from: first,
+    to: today,
+    buttons: Object.keys(buttons).map(function (key) { return buttons[key]; }),
+    classes: Object.keys(classes).map(function (key) { return classes[key]; }),
+    tours: Object.keys(tours).map(function (key) { return tours[key]; })
+  };
+}
+
+var VISIT_FORMAT_KINDS = { full: "tour", weekend: "tour", short: "tour", neuro: "specialist", speech: "specialist" };
+
+function isVisitFormat(id) {
+  return Object.prototype.hasOwnProperty.call(VISIT_FORMAT_KINDS, id);
+}
+
+function readVisitFormat(properties, id) {
+  return JSON.parse(properties.getProperty("VISIT_FORMAT_" + id) || "null");
+}
+
+function visitFormats(id) {
+  if (id && !isVisitFormat(id)) return { status: "invalid" };
+  var properties = PropertiesService.getScriptProperties();
+  var formats = {};
+  (id ? [id] : Object.keys(VISIT_FORMAT_KINDS)).forEach(function (key) {
+    var format = readVisitFormat(properties, key);
+    if (format) formats[key] = format;
+  });
+  var busy = [];
+  if (id) {
+    var sheet = getSheet();
+    var last = sheet.getLastRow();
+    var prefix = VISIT_FORMAT_KINDS[id] + ":" + id + ":";
+    var today = todayIso();
+    if (last > 1) {
+      sheet.getRange(2, C.DATE, last - 1, C.ID - C.DATE + 1).getValues().forEach(function (row) {
+        var bookingId = String(row[C.ID - C.DATE]);
+        if (row[C.STATUS - C.DATE] === "Записан" && bookingId.indexOf(prefix) === 0 && cellIso(row[0]) >= today) {
+          busy.push(bookingId);
+        }
+      });
+    }
+  }
+  return { status: "success", formats: formats, busy: busy };
+}
+
+function validVisitDay(day) {
+  if (typeof day !== "string") return false;
+  if (/^[1-7]$/.test(day)) return true;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  var date = new Date(day + "T00:00:00Z");
+  return !isNaN(date.getTime()) && date.toISOString().slice(0, 10) === day;
+}
+
+function saveVisitFormat(p) {
+  var properties = PropertiesService.getScriptProperties();
+  var key = properties.getProperty("VISIT_ADMIN_KEY");
+  if (!key || key !== p.key) return { status: "forbidden" };
+
+  var input = JSON.parse(p.format || "null");
+  if (!input || !isVisitFormat(input.id) || typeof input.title !== "string" ||
+      typeof input.description !== "string" || !Array.isArray(input.slots) || input.slots.length > 100) {
+    return { status: "invalid" };
+  }
+  var title = input.title.trim(), description = input.description.trim();
+  if (!title || title.length > 100 || !description || description.length > 1000) return { status: "invalid" };
+
+  var seen = {};
+  var valid = input.slots.every(function (slot) {
+    if (!slot || !validVisitDay(slot.day) || typeof slot.time !== "string" ||
+        !/^([01]\d|2[0-3]):[0-5]\d$/.test(slot.time)) return false;
+    var slotKey = slot.day + " " + slot.time;
+    if (seen[slotKey]) return false;
+    seen[slotKey] = true;
+    return true;
+  });
+  if (!valid) return { status: "invalid" };
+
+  var previous = readVisitFormat(properties, input.id);
+  var revision = previous ? previous.revision : 0;
+  if (input.revision !== revision) return { status: "conflict" };
+
+  var format = {
+    id: input.id,
+    title: title,
+    description: description,
+    slots: input.slots.map(function (slot) { return { day: slot.day, time: slot.time }; }),
+    revision: revision + 1
+  };
+  properties.setProperty("VISIT_FORMAT_" + format.id, JSON.stringify(format));
+  return { status: "success", format: format };
+}
+
+function visitBookingStatus(sheet, p) {
+  var parts = String(p.id || "").split(":");
+  var kind = parts[0], id = parts[1];
+  if (!isVisitFormat(id) || VISIT_FORMAT_KINDS[id] !== kind) return "";
+
+  if (typeof p.date !== "string" || p.date.length !== 10 || !validVisitDay(p.date) ||
+      typeof p.time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(p.time)) return "unavailable";
+  var expected = [kind, id, p.date, p.time].join(":");
+  var start = startOf(p.date, p.time).getTime();
+  if (expected !== p.id || !isFinite(start) || start - Date.now() < 2 * 3600000) return "unavailable";
+
+  var existing = findActiveRow(sheet, expected);
+  if (existing) {
+    var tg = String(sheet.getRange(existing, C.TG).getValue());
+    var phone = String(sheet.getRange(existing, C.PHONE).getValue());
+    return (p.tg_id ? tg === String(p.tg_id) : phone && phone === p.phone) ? "success" : "busy";
+  }
+
+  var format = readVisitFormat(PropertiesService.getScriptProperties(), id);
+  if (p.visit_revision !== undefined && Number(p.visit_revision) !== (format ? format.revision : 0)) return "unavailable";
+  if (!format) return "";
+  var weekday = new Date(p.date + "T12:00:00Z").getUTCDay() || 7;
+  var available = format.slots.some(function (slot) {
+    return slot.time === p.time && (slot.day === p.date || slot.day === String(weekday));
+  });
+  if (!available) return "unavailable";
+  p.title = (kind === "tour" ? "Экскурсия: " : "Консультация: ") + format.title;
+  return "";
 }
 
 function json(obj) {
@@ -125,7 +388,8 @@ function bookBooking(sheet, p) {
   appendTextRow(sheet, [
     stamp(created), p.name || "", p.phone || "", p.title || "",
     ruDate(p.date), p.time || "", "Записан", "", tg, id,
-    p.consent || "", remDay, remNear, allDay ? "1" : "", p.tg_username || ""
+    p.consent || "", remDay, remNear, allDay ? "1" : "", p.tg_username || "",
+    classAnalyticsKey(id, created), tourAnalyticsKey(id, created)
   ]);
 
   if (tg) {

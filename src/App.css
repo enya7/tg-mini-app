@@ -798,6 +798,10 @@ body,
   transition: background 0.2s ease;
 }
 
+.cl-card-bottom .cl-action {
+  margin-left: auto;
+}
+
 .cl-action.cancel {
   background: var(--paper);
 }

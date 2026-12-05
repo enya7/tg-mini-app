@@ -38,7 +38,7 @@ const NANNY_RULES = {
 };
 
 // Логопед и нейропсихолог (id совпадают с массивом specialists в App.jsx)
-const SPECIALISTS = {
+export const SPECIALISTS = {
   speech: [{ days: [2, 4], times: ["15:00", "16:00", "17:00"] }],
   neuro: [{ days: [1, 3, 5], times: ["15:00", "16:00"] }],
 };

@@ -48,6 +48,11 @@ export const slotStart = (dateKey, time) => {
   return d;
 };
 
+export const visitSlotStart = (dateKey, time) => new Date(dateKey + "T" + time + ":00+03:00");
+
+const bookingStart = ({ date, time, visitRevision }) =>
+  visitRevision === undefined ? slotStart(date, time) : visitSlotStart(date, time);
+
 export const endTime = (time) => {
   const [h, m] = time.split(":").map(Number);
   return `${pad(h + SLOT_HOURS)}:${pad(m)}`;
@@ -69,7 +74,7 @@ const HOUR = 3600 * 1000;
 
 // Вернёт текст ошибки или null, если записаться можно
 export function checkBooking(state, slot, now = new Date()) {
-  const start = slotStart(slot.date, slot.time);
+  const start = bookingStart(slot);
 
   if (start - now < MIN_LEAD_HOURS * HOUR) {
     return `Запись закрыта: до начала меньше ${MIN_LEAD_HOURS} часов. Позвоните администратору: ${ADMIN_PHONE}`;
@@ -84,7 +89,7 @@ export function checkBooking(state, slot, now = new Date()) {
   }
 
   const clash = state.list.find(
-    (b) => Math.abs(slotStart(b.date, b.time) - start) < SLOT_HOURS * HOUR
+    (b) => Math.abs(bookingStart(b) - start) < SLOT_HOURS * HOUR
   );
   if (clash) {
     return `На это время у вас уже есть запись: «${clash.title}».`;
@@ -103,7 +108,7 @@ export function checkBooking(state, slot, now = new Date()) {
 }
 
 export function checkCancel(booking, now = new Date()) {
-  const start = slotStart(booking.date, booking.time);
+  const start = bookingStart(booking);
   if (start - now < CANCEL_BEFORE_HOURS * HOUR) {
     return `Отменить можно не позднее чем за ${CANCEL_BEFORE_HOURS} часа до начала. Позвоните администратору: ${ADMIN_PHONE}`;
   }
@@ -113,7 +118,7 @@ export function checkCancel(booking, now = new Date()) {
 // Убирает прошедшие записи и старые отметки об отменах
 export function pruneState(state, now = new Date()) {
   const list = state.list.filter(
-    (b) => slotStart(b.date, b.time).getTime() + SLOT_HOURS * HOUR > now.getTime()
+    (b) => bookingStart(b).getTime() + SLOT_HOURS * HOUR > now.getTime()
   );
   const cancels = state.cancels.filter((t) => now - t < 24 * HOUR);
   if (list.length === state.list.length && cancels.length === state.cancels.length) {
@@ -123,7 +128,7 @@ export function pruneState(state, now = new Date()) {
 }
 
 export const sortBookings = (list) =>
-  [...list].sort((a, b) => slotStart(a.date, a.time) - slotStart(b.date, b.time));
+  [...list].sort((a, b) => bookingStart(a) - bookingStart(b));
 
 /* ---------- ТЕЛЕФОН ---------- */
 // Приводит к виду +7XXXXXXXXXX или возвращает null, если номер неверный

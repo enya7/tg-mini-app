@@ -1,5 +1,6 @@
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import Analytics from './Analytics.jsx'
 import Classes from './Classes.jsx'
 import Mailings from './Mailings.jsx'
 import './admin.css'
@@ -15,7 +16,7 @@ const groups = [
     ['waitlist', '◷', 'Лист ожидания', 'Ожидающие посетители и освободившиеся места'],
   ] },
   { label: 'Управление', items: [
-    ['analytics', '▥', 'Аналитика', 'Популярность занятий, клики и конверсия'],
+    ['analytics', '▥', 'Аналитика'],
     ['users', '♙', 'Пользователи', 'Сотрудники и права доступа'],
     ['mailings', '✉', 'Рассылки'],
     ['settings', '⚙', 'Настройки', 'Уведомления'],
@@ -156,12 +157,13 @@ function Admin() {
     <main>
       <header className="topbar">
         <div><h1>{title}</h1>{id === 'home' && <p>Заявки, расписание и свободные места</p>}</div>
-        <span className="demo">Демоданные</span>
+        {id !== 'analytics' && <span className="demo">Демоданные</span>}
       </header>
       {id === 'home' && <Dashboard />}
       {id === 'schedule' && <Calendar />}
       {id === 'bookings' && <Bookings key={route} onlyNew={route === '#bookings?new'} />}
       {id === 'classes' && <Classes />}
+      {id === 'analytics' && <Analytics />}
       {id === 'mailings' && <Mailings />}
       {description && <section className="panel placeholder"><h2>Раздел в разработке</h2><p>{description}</p></section>}
     </main>

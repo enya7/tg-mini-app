@@ -4,13 +4,14 @@ import Analytics from './Analytics.jsx'
 import Classes from './Classes.jsx'
 import Events from './Events.jsx'
 import Mailings from './Mailings.jsx'
+import VisitFormats from './VisitFormats.jsx'
 import './admin.css'
 
 const groups = [
   { items: [['home', '⌂', 'Главная'], ['content', '▤', 'Контент сайта', 'Главная страница, страницы, новости, статьи, услуги и цены']] },
   { label: 'Программы', items: [
     ['classes', '◇', 'Занятия'],
-    ['tours', '↗', 'Экскурсии', 'Программы, даты и время'],
+    ['tours', '↗', 'Экскурсии и Консультации'],
     ['events', '☆', 'Мероприятия'],
     ['schedule', '▦', 'Расписание'],
     ['bookings', '☷', 'Бронирования'],
@@ -158,7 +159,7 @@ function Admin() {
     <main>
       <header className="topbar">
         <div><h1>{title}</h1>{id === 'home' && <p>Заявки, расписание и свободные места</p>}</div>
-        {id !== 'analytics' && <span className="demo">Демоданные</span>}
+        {id !== 'analytics' && id !== 'tours' && <span className="demo">Демоданные</span>}
       </header>
       {id === 'home' && <Dashboard />}
       {id === 'schedule' && <Calendar />}
@@ -166,6 +167,7 @@ function Admin() {
       {id === 'classes' && <Classes />}
       {id === 'analytics' && <Analytics />}
       {id === 'events' && <Events />}
+      {id === 'tours' && <VisitFormats />}
       {id === 'mailings' && <Mailings />}
       {description && <section className="panel placeholder"><h2>Раздел в разработке</h2><p>{description}</p></section>}
     </main>

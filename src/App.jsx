@@ -738,89 +738,100 @@ function KindergartenContent({ startBooking }) {
 }
 
 
-/* Занятия */
-
-
-
-// =================================================================
-// 3. Обновленные Занятия (Лента календаря и логика записи)
-// =================================================================
-
-function ClassesContent({ state, startBooking }) {
-  const [ageId, setAgeId] = useState("4-5");
+function ClassesContent({ state, startBooking, onBack }) {
+  const [ageId, setAgeId] = useState(null);
   const [openItem, setOpenItem] = useState(null);
   const [selectedDate, setSelectedDate] = useState(toKey(new Date()));
-  
-  const dates = Array.from({ length: 14 }, (_, i) => {
-    const d = addDays(new Date(), i);
-    return { key: toKey(d), dayObj: d };
-  });
+  const age = ageGroups.find((group) => group.id === ageId);
+  const openChat = () => {
+    const url = "https://t.me/kiraen07";
+    const telegram = window.Telegram?.WebApp;
+    if (telegram?.initData) telegram.openTelegramLink(url);
+    else window.open(url, "_blank", "noopener,noreferrer");
+  };
 
-  const age = ageGroups.find((a) => a.id === ageId);
-  const openChat = () => window.Telegram?.WebApp?.openTelegramLink("https://t.me/kiraen07");
+  const dates = age ? Array.from({ length: 14 }, (_, i) => {
+    const dayObj = addDays(new Date(), i);
+    return { key: toKey(dayObj), dayObj };
+  }) : [];
+
+  const isBooked = (item) => state.list.some(
+    (booking) => booking.kind === "class" && booking.refId === item.id && booking.date === selectedDate
+  );
+  const book = (item) => {
+    setOpenItem(null);
+    startBooking("class", item.id, `Занятие: ${item.name}`, selectedDate);
+  };
+  const bookingButton = (item) => isBooked(item) ? (
+    <button className="cl-action cancel" data-analytics="class-booked" data-class={item.id}
+      onClick={() => alert("Для отмены перейдите в раздел Главная → Расписание")}>Уже записаны</button>
+  ) : (
+    <button className="cl-action" data-analytics="class-booking" data-class={item.id}
+      onClick={() => book(item)}>Записаться</button>
+  );
 
   return (
     <div className="cl-page">
       <div className="page-heading"><h1>Занятия для детей</h1></div>
-      <p className="cl-subtitle">Выберите удобный формат:</p>
+      <p className="cl-subtitle">{age ? `Для возраста ${age.label}` : "Сколько лет ребёнку?"}</p>
 
       <div className="cl-tabs">
-        {ageGroups.map((a) => (
-          <button key={a.id} data-analytics="classes-age" className={a.id === ageId ? "cl-tab active" : "cl-tab"} onClick={() => setAgeId(a.id)}>
-            {a.label}
+        {ageGroups.map((group) => (
+          <button key={group.id} data-analytics="classes-age" aria-pressed={group.id === ageId}
+            className={group.id === ageId ? "cl-tab active" : "cl-tab"} onClick={() => setAgeId(group.id)}>
+            {group.label}
           </button>
         ))}
+        <button className="cl-tab" onClick={age ? () => setAgeId(null) : onBack}>← Назад</button>
       </div>
 
-      <div className="calendar-strip">
-        {dates.map(({ key, dayObj }) => (
-          <button key={key} className={`calendar-day ${selectedDate === key ? 'active' : ''}`} data-analytics="classes-date" onClick={() => setSelectedDate(key)}>
-            <span className="calendar-dow">{DOW[dayObj.getDay()]}</span>
-            <span className="calendar-date">{dayObj.getDate()}</span>
-          </button>
-        ))}
-      </div>
-
-      {age.items.length === 0 ? (
-        <p className="cl-empty">Занятия для этого возраста скоро появятся.</p>
+      {age && (age.items.length === 0 ? (
+        <p className="cl-empty">Занятия для этого возраста пока не добавлены.</p>
       ) : (
-        <ul className="cl-list">
-          {age.items.map((item) => {
-            const isBooked = state.list.some(b => b.kind === "class" && b.refId === item.id && b.date === selectedDate);
-            return (
-              <li key={item.id} className="cl-card">
-                {isBooked && <img className="cl-booked-icon" src={approveIcon} alt="Записан" />}
+        <>
+          <div className="calendar-strip">
+            {dates.map(({ key, dayObj }) => (
+              <button key={key} className={`calendar-day ${selectedDate === key ? "active" : ""}`}
+                data-analytics="classes-date" aria-pressed={selectedDate === key} onClick={() => setSelectedDate(key)}>
+                <span className="calendar-dow">{DOW[dayObj.getDay()]}</span>
+                <span className="calendar-date">{dayObj.getDate()}</span>
+              </button>
+            ))}
+          </div>
+
+          <ul className="cl-list">
+            {age.items.map((item) => (
+              <li className="cl-card" key={item.id}>
+                {isBooked(item) && <img className="cl-booked-icon" src={approveIcon} alt="Записан" />}
                 <button className="cl-card-name" data-analytics="class-details" data-class={item.id} onClick={() => setOpenItem(item)}>
-                  {item.name} <span>{item.age || "..+"}</span>
+                  {item.icon} {item.name} {item.age && <span>{item.age}</span>}
                 </button>
-                <p className="cl-teacher">({item.teacher || "ФИО педагога"})</p>
                 <div className="cl-card-bottom">
-                  <span className="cl-card-price">{item.price || "... ₽"}</span>
-                  {isBooked ? (
-                     <button className="cl-action cancel" data-analytics="class-booked" data-class={item.id} onClick={() => alert("Для отмены перейдите в раздел Главная -> Расписание")}>Уже записаны</button>
-                  ) : (
-                     <button className="cl-action" data-analytics="class-booking" data-class={item.id} onClick={() => startBooking("class", item.id, `Занятие: ${item.name}`, selectedDate)}>
-                       Записаться
-                     </button>
-                  )}
+                  {item.price && <span className="cl-card-price">{item.price}</span>}
+                  {bookingButton(item)}
                 </div>
               </li>
-            );
-          })}
-        </ul>
-      )}
+            ))}
+          </ul>
+        </>
+      ))}
 
       {openItem && (
         <div className="cl-overlay" onClick={() => setOpenItem(null)}>
-          <div className="cl-modal" onClick={(e) => e.stopPropagation()}>
-            <button className="cl-close" data-analytics="class-close" onClick={() => setOpenItem(null)}>
-              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M5 5l14 14M19 5L5 19" /></svg>
-            </button>
-            <h3>{openItem.name}</h3>
-            {openItem.details.length > 0 ? (
-              <ul className="cl-details">{openItem.details.map((d) => <li key={d}>{d}</li>)}</ul>
-            ) : <p className="cl-details-empty">Подробности уточняйте у администратора.</p>}
-            <button className="kg-btn kg-btn-secondary" data-analytics="class-question" data-class={openItem.id} onClick={openChat}>Задать вопрос</button>
+          <div className="cl-modal" role="dialog" aria-modal="true" aria-labelledby="class-detail-title"
+            onClick={(event) => event.stopPropagation()}>
+            <h3 id="class-detail-title">{openItem.name}{openItem.age && ` • ${openItem.age}`}</h3>
+            {openItem.details?.length > 0 && (
+              <ul className="cl-details">{openItem.details.map((detail) => <li key={detail}>{detail}</li>)}</ul>
+            )}
+            {openItem.price && <p className="cl-card-price">{openItem.price}</p>}
+            <p>Записать ребёнка?</p>
+            <div className="kg-actions">
+              {bookingButton(openItem)}
+              <button className="kg-btn kg-btn-secondary" data-analytics="class-question" data-class={openItem.id}
+                onClick={openChat}>Задать вопрос</button>
+              <button className="kg-btn kg-btn-secondary" data-analytics="class-close" onClick={() => setOpenItem(null)}>← Назад</button>
+            </div>
           </div>
         </div>
       )}
@@ -994,7 +1005,7 @@ function MainScreen({ state, setState, profile, setProfile }) {
       <main className={activeSection === "home" ? "content-area" : "content-area static"} key={activeSection}>
         {activeSection === "home" && <HomeContent state={state} setState={setState} profile={profile} startBooking={startBooking} />}
         {activeSection === "kindergarten" && <KindergartenContent startBooking={startBooking} />}
-        {activeSection === "classes" && <ClassesContent state={state} startBooking={startBooking} />}
+        {activeSection === "classes" && <ClassesContent state={state} startBooking={startBooking} onBack={() => setActiveSection("home")} />}
         {activeSection === "doctors" && <SpecialistsContent startBooking={startBooking} />}
       </main>
       

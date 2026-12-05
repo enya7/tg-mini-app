@@ -31,12 +31,12 @@ function loadClasses() {
   }
 }
 
-export default function Classes() {
+export default function Classes({ editId }) {
   const [classes, setClasses] = useState(loadClasses)
   const [age, setAge] = useState('')
   const [teacher, setTeacher] = useState('')
   const [query, setQuery] = useState('')
-  const [draft, setDraft] = useState(null)
+  const [draft, setDraft] = useState(() => classes.find(item => item.id === editId) ?? null)
   const [notice, setNotice] = useState('')
   const availableAges = [...new Set([...ages, ...classes.map(item => item.age).filter(Boolean)])]
   const draftAges = draft?.age && !ages.includes(draft.age) ? [...ages, draft.age] : ages

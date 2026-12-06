@@ -23,6 +23,9 @@ import { fetchFormats, formats as visitFormats, formatTimes } from "./visitForma
 
 import React, { useEffect, useRef, useState } from "react";
 import { ageGroups } from "./classCatalog";
+import {
+  IS_DEV, loadSiteContent, subscribe, loadBookings, addBooking, setBookingStatus, makeRecordId,
+} from "./shared/content";
 import { GOOGLE_WEBHOOK_URL } from "./googleWebhook";
 import { collectAnalytics } from "./analytics";
 import "./App.css";
@@ -112,19 +115,34 @@ async function fetchBusyIds() {
   }
 }
 
-const events = [
-  {
-    id: "halloween-2026",
-    image: halloweenImg,
-    title: "Хеллоуин",
-    date: "31 октября\n2026 года",
-    sessions: [
-      { time: "10:00", ages: "3-5 лет" },
-      { time: "11:00", ages: "5-12 лет" },
-    ],
-  },
-  // следующее мероприятие добавляйте сюда в таком же формате
-];
+// Контент (главная, занятия, мероприятия). В dev подхватывает правки админки,
+// в опубликованной сборке показывает заводской контент.
+function useSiteContent() {
+  const [content, setContent] = useState(loadSiteContent);
+  useEffect(() => (IS_DEV ? subscribe(() => setContent(loadSiteContent())) : undefined), []);
+  return content;
+}
+
+// Статусы записей из админки (только dev): id записи -> "new" | "confirmed" | "cancelled"
+function useBookingStatuses() {
+  const [statuses, setStatuses] = useState({});
+  useEffect(() => {
+    if (!IS_DEV) return undefined;
+    const read = () => setStatuses(Object.fromEntries(loadBookings().map((b) => [b.id, b.status])));
+    read();
+    return subscribe(read);
+  }, []);
+  return statuses;
+}
+
+const eventDateLabel = (dateKey) => {
+  const text = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long" }).format(fromKey(dateKey));
+  return `${text}\n${dateKey.slice(0, 4)} года`;
+};
+
+// Мероприятие показываем, пока не закончился последний сеанс
+const isUpcomingEvent = (event, now = new Date()) =>
+  event.sessions.some((s) => slotStart(event.date, s.time).getTime() + 3600 * 1000 > now.getTime());
 
 function MatryoshkaLogo() {
   return (
@@ -203,24 +221,42 @@ useEffect(() => {
   );
 }
 
-function EventCard({ event }) {
+function EventCard({ event, state, onBook, onCancel }) {
+  const now = new Date();
   return (
     <article className="event">
-      <img className="event-image" src={event.image} alt={event.title} />
+      <img className="event-image" src={event.cover || halloweenImg} alt={event.name} />
 
       <div className="event-info">
-        <h3 className="event-name">{event.title}</h3>
-        <p className="event-date">{event.date}</p>
+        <h3 className="event-name">{event.name}</h3>
+        <p className="event-date">{eventDateLabel(event.date)}</p>
       </div>
 
+      {event.description && <p className="event-description">{event.description}</p>}
+
       <div className="event-sessions">
-        {event.sessions.map((s) => (
-          <div className="event-session" key={s.time}>
-            Начало в {s.time}
-            <br />
-            для детей {s.ages}
-          </div>
-        ))}
+        {event.sessions.map((s) => {
+          const record = state.list.find(
+            (b) => b.kind === "event" && b.refId === event.id && b.date === event.date && b.time === s.time
+          );
+          const booked = Boolean(record);
+          const closed = slotStart(event.date, s.time) - now < MIN_LEAD_HOURS * 3600 * 1000;
+          return (
+            <div className="event-session" key={s.id || s.time}>
+              Начало в {s.time}
+              {s.ages && <><br />для детей {s.ages}</>}
+              {booked ? (
+                <button className="cl-action cancel" data-analytics="event-cancel"
+                  onClick={() => onCancel(record)}>Отменить</button>
+              ) : closed ? (
+                <button className="cl-action cancel" disabled>Запись закрыта</button>
+              ) : (
+                <button className="cl-action" data-analytics="event-booking"
+                  onClick={() => onBook(event, s)}>Записаться</button>
+              )}
+            </div>
+          );
+        })}
       </div>
     </article>
   );
@@ -228,9 +264,8 @@ function EventCard({ event }) {
 
 // Ссылка на Яндекс Карты. Можно заменить на ссылку на карточку организации
 // (яндекс.ру/maps/org/...), тогда откроется именно ваш центр.
-const MAP_URL =
-  "https://yandex.ru/maps/?text=" +
-  encodeURIComponent("Одинцово, Рябиновая улица, 5к1");
+const mapUrlFor = (address) =>
+  "https://yandex.ru/maps/?text=" + encodeURIComponent(address || "Одинцово, Рябиновая улица, 5к1");
 
 // В Telegram внешние ссылки лучше открывать через его собственный метод
 function openExternal(e, url) {
@@ -241,15 +276,17 @@ function openExternal(e, url) {
   }
 }
 
-function EventsSection() {
+function EventsSection({ events, fullAddress, state, onBook, onCancel }) {
+  const MAP_URL = mapUrlFor(fullAddress);
+  const upcoming = events.filter((event) => isUpcomingEvent(event)).sort((a, b) => a.date.localeCompare(b.date));
   return (
     <section className="events-section">
       <h2 className="events-heading">Мероприятия</h2>
-      <p className="events-subtitle">Ближайшие мероприятия</p>
+      <p className="events-subtitle">{upcoming.length ? "Ближайшие мероприятия" : "Ближайших мероприятий пока нет"}</p>
 
-      {events.map((event) => (
+      {upcoming.map((event) => (
         <Reveal key={event.id}>
-          <EventCard event={event} />
+          <EventCard event={event} state={state} onBook={onBook} onCancel={onCancel} />
         </Reveal>
       ))}
 
@@ -268,10 +305,7 @@ function EventsSection() {
             onClick={(e) => openExternal(e, MAP_URL)}
           >
             <img src={mapPoint} alt="" />
-            <span>
-              Одинцово, ЖК “Одинцово-1”, ул.&nbsp;Рябиновая, д.5, к.1,
-              подъезд 3, офис 138
-            </span>
+            <span>{fullAddress}</span>
           </a>
         </div>
       </Reveal>
@@ -313,6 +347,9 @@ function AuthModal({ onSave, onCancel }) {
   return (
     <div className="cl-overlay">
       <div className="cl-modal" onClick={(e) => e.stopPropagation()}>
+        <button className="cl-close" data-analytics="auth-close" aria-label="Закрыть" onClick={onCancel}>
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M5 5l14 14M19 5L5 19" /></svg>
+        </button>
         <h3>Давайте познакомимся</h3>
         <p className="kg-paragraph">
           Чтобы сохранить запись, укажите ваши данные для связи (один раз).
@@ -373,7 +410,7 @@ function AuthModal({ onSave, onCancel }) {
 // =================================================================
 const DOW = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
 
-function BookingModal({ params, onClose, onConfirm }) {
+function BookingModal({ params, content, onClose, onConfirm }) {
   const mode = params.mode || "time";
   const now = new Date();
   const minMs = MIN_LEAD_HOURS * 3600 * 1000;
@@ -384,7 +421,6 @@ function BookingModal({ params, onClose, onConfirm }) {
   const [attempt, setAttempt] = useState(0);
   const [chosenDate, setSelectedDate] = useState(params.initialDate || null);
   const [selectedTime, setSelectedTime] = useState(null);
-  const [selectedNanny, setSelectedNanny] = useState(null);
   const [busy, setBusy] = useState(mode === "nanny" ? null : []);
 
   useEffect(() => {
@@ -411,7 +447,7 @@ function BookingModal({ params, onClose, onConfirm }) {
   const dates = Array.from({ length: visit ? MAX_DAYS_AHEAD + 1 : 21 }, (_, index) => {
     const dayObj = addDays(today, index);
     const key = toKey(dayObj);
-    const times = visit ? (availability ? formatTimes(format, key, busyVisits) : []) : getSlotTimes(params.kind, params.refId, key);
+    const times = visit ? (availability ? formatTimes(format, key, busyVisits) : []) : getSlotTimes(params.kind, params.refId, key, content);
     return { key, dayObj, times: times.filter((time) => {
       const lead = (visit ? visitSlotStart(key, time) : slotStart(key, time)) - now;
       return lead >= minMs && (!visit || lead <= MAX_DAYS_AHEAD * 24 * 3600 * 1000);
@@ -430,11 +466,12 @@ function BookingModal({ params, onClose, onConfirm }) {
   const handleConfirm = () => {
     if (!times.includes(selectedTime)) return alert("Пожалуйста, выберите доступное время");
     if (mode === "nanny") {
-      if (!selectedNanny) return alert("Пожалуйста, выберите няню");
+      const nanny = freeNannies(selectedTime)[0];
+      if (!nanny) return alert("На это время нет свободных мест. Выберите другое время.");
       return onConfirm({
         kind: "nanny",
-        refId: selectedNanny.id,
-        title: `Няня: ${selectedNanny.name}`,
+        refId: nanny.id,
+        title: "Няня на час",
         date: selectedDate,
         time: selectedTime,
       });
@@ -450,7 +487,7 @@ function BookingModal({ params, onClose, onConfirm }) {
   };
 
   const heading =
-    mode === "nanny" ? "Выберите время и няню" : "Выберите время";
+    "Выберите время";
 
   return (
     <div className="cl-overlay" onClick={onClose}>
@@ -460,7 +497,6 @@ function BookingModal({ params, onClose, onConfirm }) {
         </button>
         <h3>{heading}</h3>
         <p className="kg-paragraph">{title}</p>
-        {format && <p className="kg-paragraph">{format.description}</p>}
 
         {loadError ? (
           <div role="alert">
@@ -481,7 +517,7 @@ function BookingModal({ params, onClose, onConfirm }) {
                 key={key}
                 className={`calendar-day ${selectedDate === key ? "active" : ""}`}
                 data-analytics="booking-date"
-                onClick={() => { setSelectedDate(key); setSelectedTime(null); setSelectedNanny(null); }}
+                onClick={() => { setSelectedDate(key); setSelectedTime(null); }}
               >
                 <span className="calendar-dow">{DOW[dayObj.getDay()]}</span>
                 <span className="calendar-date">{dayObj.getDate()}</span>
@@ -505,7 +541,7 @@ function BookingModal({ params, onClose, onConfirm }) {
                     disabled={full}
                     className={`time-slot ${selectedTime === t ? "active" : ""}`}
                     data-analytics="booking-time"
-                    onClick={() => { setSelectedTime(t); setSelectedNanny(null); }}
+                    onClick={() => { setSelectedTime(t); }}
                   >
                     {t}
                   </button>
@@ -515,29 +551,7 @@ function BookingModal({ params, onClose, onConfirm }) {
           </div>
         )}
 
-        {mode === "nanny" && selectedTime && (
-          <div className="nanny-list">
-            {getNanniesAt(selectedDate, selectedTime).map((n) => {
-              const taken = isNannyBusy(n, selectedTime);
-              return (
-                <button
-                  key={n.id}
-                  disabled={taken}
-                  className={`nanny-card ${selectedNanny?.id === n.id ? "active" : ""}`}
-                  data-analytics="booking-nanny"
-                  onClick={() => setSelectedNanny(n)}
-                >
-                  <span className="nanny-name">{n.name}</span>
-                  <span className="nanny-exp">
-                    Стаж: {n.experience}{taken ? " · занята на это время" : ""}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        <button className="kg-btn kg-btn-primary" data-analytics="booking-continue" onClick={handleConfirm} disabled={!times.includes(selectedTime) || (mode === "nanny" && !selectedNanny)} style={{ marginTop: "20px" }}>
+        <button className="kg-btn kg-btn-primary" data-analytics="booking-continue" onClick={handleConfirm} disabled={!times.includes(selectedTime)} style={{ marginTop: "20px" }}>
           Продолжить
         </button>
       </div>
@@ -550,22 +564,28 @@ function BookingModal({ params, onClose, onConfirm }) {
 // 2. Главная страница (Вывод активных записей)
 // =================================================================
 
-function HomeContent({ state, setState, profile, openTours }) {
-  const handleCancel = (booking) => {
-    const error = checkCancel(booking);
-    if (error) return alert(error);
-    if (!window.confirm(`Точно отменить запись на "${booking.title}"?`)) return;
-    
-    const newState = {
-      ...state,
-      list: state.list.filter(b => b.id !== booking.id),
-      cancels: [...state.cancels, Date.now()]
-    };
-    setState(newState);
-    sendToSheet("cancel", booking, profile);
-  };
+function HomeContent({ state, onCancel, bookTour, content, statuses, onBookEvent }) {
+  const block = (id) => content.home.find((item) => item.id === id);
+  const promo = block("promo");
+  const address = block("address");
+  const schedule = block("schedule");
+  const customBlocks = content.home.filter((item) => !["promo", "address", "schedule"].includes(item.id));
+  const addressLines = (address?.content ?? "").split("\n").filter(Boolean);
+  const mapUrl = mapUrlFor(address?.full || address?.content?.replace(/\n/g, " "));
+
+  const handleCancel = onCancel;
   return (
     <>
+      {promo && (promo.heading || promo.content) && (
+        <section className="promo-card">
+          {promo.heading && <h2 className="promo-title">{promo.heading}</h2>}
+          {promo.content && <p className="promo-text">{promo.content}</p>}
+          {promo.buttonText && (
+            <button className="promo-btn" data-analytics="promo-button" onClick={bookTour}>{promo.buttonText}</button>
+          )}
+        </section>
+      )}
+
       <div className="page-heading">
         <h1>Информация</h1>
       </div>
@@ -576,17 +596,18 @@ function HomeContent({ state, setState, profile, openTours }) {
           <br />
           <a
             className="info-address"
-            href={MAP_URL}
+            href={mapUrl}
             target="_blank"
             rel="noopener noreferrer"
             data-analytics="home-map"
-            onClick={(e) => openExternal(e, MAP_URL)}
+            onClick={(e) => openExternal(e, mapUrl)}
           >
-            Рябиновая ул., 5, корп. 1,
-            <br />
-            этаж 1, офис 138
-            <br />
-            Одинцово
+            {addressLines.map((line, index) => (
+              <React.Fragment key={index}>
+                {index > 0 && <br />}
+                {line}
+              </React.Fragment>
+            ))}
           </a>
         </p>
 
@@ -599,7 +620,7 @@ function HomeContent({ state, setState, profile, openTours }) {
       <button
         className="tour-btn"
         data-analytics="tour-formats"
-        onClick={openTours}
+        onClick={bookTour}
       >
         Записаться на экскурсию
       </button>
@@ -616,7 +637,11 @@ function HomeContent({ state, setState, profile, openTours }) {
               </div>
               <p className="booking-title">{b.title}</p>
               <div className="booking-actions">
-                <img className="booking-approved" src={approveIcon} alt="Подтверждено" />
+                {IS_DEV && statuses[b.recordId] === "new" ? (
+                  <span className="booking-pending">Ждёт подтверждения</span>
+                ) : (
+                  <img className="booking-approved" src={approveIcon} alt="Подтверждено" />
+                )}
                 <button className="booking-cancel" data-analytics="booking-cancel" onClick={() => handleCancel(b)}>Отменить</button>
               </div>
             </div>
@@ -624,7 +649,34 @@ function HomeContent({ state, setState, profile, openTours }) {
         </div>
       )}
 
-      <EventsSection />
+      {schedule?.entries?.length > 0 && (
+        <section className="day-schedule">
+          <h2 className="events-heading">{schedule.title || "Распорядок дня"}</h2>
+          <div className="day-grid">
+            {[...schedule.entries].sort((a, b) => a.time.localeCompare(b.time)).map((entry) => (
+              <div className="day-cell" key={entry.id}>
+                <time>{entry.time}</time>
+                <span>{entry.title}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {customBlocks.map((item) => (
+        <section className="custom-block" key={item.id}>
+          <h2 className="events-heading">{item.title}</h2>
+          {item.content && <p className="custom-block-text">{item.content}</p>}
+        </section>
+      ))}
+
+      <EventsSection
+        events={content.events}
+        fullAddress={address?.full || addressLines.join(" ")}
+        state={state}
+        onBook={onBookEvent}
+        onCancel={onCancel}
+      />
     </>
   );
 }
@@ -642,6 +694,7 @@ const formats = [
       "4-разовое питание",
       "Небольшая группа",
       "Развивающие занятия в течение дня",
+      "Логопед, Английский язык, Шахматы и Хореография - в рамках детского сада",
       "Дневной сон и прогулки",
       "ЖК Одинцово-1",
     ],
@@ -655,12 +708,12 @@ const formats = [
     lead: "Группа кратковременного пребывания · 2+",
     list: [
       "Пн–Пт, 8:00–12:00",
-      "Мягкая адаптация к саду",
-      "Игры и занятия",
+      "Мягкая адаптация к саду, сопровождение психолога на всех этапах адаптации",
+      "Игры, занятия, ежедневные прогулки",
       "Питание по желанию",
       "Небольшая группа",
     ],
-    price: "23 000 ₽/мес.",
+    price: "25 000 ₽/мес.",
     cta: "Записаться на экскурсию",
   },
   {
@@ -671,6 +724,7 @@ const formats = [
     list: [
       "Суббота и воскресенье",
       "10:00 - 14:00",
+      "15:00 - 19:00",
       "Игры, занятия и присмотр",
       "На территории «Матрёшки»",
     ],
@@ -686,7 +740,7 @@ const formats = [
       "Подходит, когда родителям нужно освободить несколько часов",
     ],
     paragraph:
-      "Выберите день, время и няню – свободные няни показаны сразу",
+      "Выберите день и время",
     cta: "Забронировать время",
   },
 ];
@@ -748,11 +802,15 @@ function KindergartenContent({ startBooking }) {
 }
 
 
-function ClassesContent({ state, startBooking, onBack }) {
+// В мини-аппе никаких эмодзи: вычищаем и из заводских данных, и из того, что ввели в админке
+const plain = (text = "") => text.replace(/[\p{Extended_Pictographic}\u200d\ufe0f]/gu, "").replace(/\s+/g, " ").trim();
+
+function ClassesContent({ state, startBooking, onCancel, content }) {
   const [ageId, setAgeId] = useState(null);
   const [openItem, setOpenItem] = useState(null);
   const [selectedDate, setSelectedDate] = useState(toKey(new Date()));
-  const age = ageGroups.find((group) => group.id === ageId);
+  const groups = ageGroups.map((group) => ({ ...group, items: content.classes.filter((item) => item.age === group.label) }));
+  const age = groups.find((group) => group.id === ageId);
   const openChat = () => {
     const url = "https://t.me/kiraen07";
     const telegram = window.Telegram?.WebApp;
@@ -770,11 +828,14 @@ function ClassesContent({ state, startBooking, onBack }) {
   );
   const book = (item) => {
     setOpenItem(null);
-    startBooking("class", item.id, `Занятие: ${item.name}`, selectedDate);
+    startBooking("class", item.id, `Занятие: ${plain(item.name)}`, selectedDate);
   };
+  const bookedRecord = (item) => state.list.find(
+    (booking) => booking.kind === "class" && booking.refId === item.id && booking.date === selectedDate
+  );
   const bookingButton = (item) => isBooked(item) ? (
-    <button className="cl-action cancel" data-analytics="class-booked" data-class={item.id}
-      onClick={() => alert("Для отмены перейдите в раздел Главная → Расписание")}>Уже записаны</button>
+    <button className="cl-action cancel" data-analytics="class-cancel" data-class={item.id}
+      onClick={() => { setOpenItem(null); onCancel(bookedRecord(item)); }}>Отменить</button>
   ) : (
     <button className="cl-action" data-analytics="class-booking" data-class={item.id}
       onClick={() => book(item)}>Записаться</button>
@@ -786,13 +847,12 @@ function ClassesContent({ state, startBooking, onBack }) {
       <p className="cl-subtitle">{age ? `Для возраста ${age.label}` : "Сколько лет ребёнку?"}</p>
 
       <div className="cl-tabs">
-        {ageGroups.map((group) => (
+        {groups.map((group) => (
           <button key={group.id} data-analytics="classes-age" aria-pressed={group.id === ageId}
             className={group.id === ageId ? "cl-tab active" : "cl-tab"} onClick={() => setAgeId(group.id)}>
             {group.label}
           </button>
         ))}
-        <button className="cl-tab" onClick={age ? () => setAgeId(null) : onBack}>← Назад</button>
       </div>
 
       {age && (age.items.length === 0 ? (
@@ -814,7 +874,7 @@ function ClassesContent({ state, startBooking, onBack }) {
               <li className="cl-card" key={item.id}>
                 {isBooked(item) && <img className="cl-booked-icon" src={approveIcon} alt="Записан" />}
                 <button className="cl-card-name" data-analytics="class-details" data-class={item.id} onClick={() => setOpenItem(item)}>
-                  {item.icon} {item.name} {item.age && <span>{item.age}</span>}
+                  {plain(item.name)} {item.badge && <span>{item.badge}</span>}
                 </button>
                 <div className="cl-card-bottom">
                   {item.price && <span className="cl-card-price">{item.price}</span>}
@@ -828,11 +888,14 @@ function ClassesContent({ state, startBooking, onBack }) {
 
       {openItem && (
         <div className="cl-overlay" onClick={() => setOpenItem(null)}>
-          <div className="cl-modal" role="dialog" aria-modal="true" aria-labelledby="class-detail-title"
+          <div className="cl-modal class-detail" role="dialog" aria-modal="true" aria-labelledby="class-detail-title"
             onClick={(event) => event.stopPropagation()}>
-            <h3 id="class-detail-title">{openItem.name}{openItem.age && ` • ${openItem.age}`}</h3>
-            {openItem.details?.length > 0 && (
-              <ul className="cl-details">{openItem.details.map((detail) => <li key={detail}>{detail}</li>)}</ul>
+            <button className="cl-close" data-analytics="class-close" aria-label="Закрыть" onClick={() => setOpenItem(null)}>
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><path d="M5 5l14 14M19 5L5 19" /></svg>
+            </button>
+            <h3 id="class-detail-title">{plain(openItem.name)}{openItem.badge && ` • ${openItem.badge}`}</h3>
+            {openItem.description && (
+              <ul className="cl-details">{openItem.description.split("\n").map(plain).filter(Boolean).map((detail) => <li key={detail}>{detail}</li>)}</ul>
             )}
             {openItem.price && <p className="cl-card-price">{openItem.price}</p>}
             <p>Записать ребёнка?</p>
@@ -840,7 +903,6 @@ function ClassesContent({ state, startBooking, onBack }) {
               {bookingButton(openItem)}
               <button className="kg-btn kg-btn-secondary" data-analytics="class-question" data-class={openItem.id}
                 onClick={openChat}>Задать вопрос</button>
-              <button className="kg-btn kg-btn-secondary" data-analytics="class-close" onClick={() => setOpenItem(null)}>← Назад</button>
             </div>
           </div>
         </div>
@@ -947,6 +1009,17 @@ function SpecialistsContent({ startBooking }) {
 
 function MainScreen({ state, setState, profile, setProfile }) {
   const [activeSection, setActiveSection] = useState("home");
+  const content = useSiteContent();
+  const statuses = useBookingStatuses();
+
+  // Если администратор отменил запись в админке (dev), убираем её из расписания пользователя
+  useEffect(() => {
+    if (!IS_DEV) return;
+    const cancelled = state.list.filter((b) => b.recordId && statuses[b.recordId] === "cancelled");
+    if (cancelled.length === 0) return;
+    setState((prev) => ({ ...prev, list: prev.list.filter((b) => !cancelled.some((c) => c.id === b.id)) }));
+    alert(`Администратор отменил запись: ${cancelled.map((b) => b.title).join(", ")}. Позвоните, если есть вопросы.`);
+  }, [statuses, state.list, setState]);
   
   // Состояния для универсального бронирования
   const [bookingParams, setBookingParams] = useState(null); 
@@ -958,6 +1031,32 @@ function MainScreen({ state, setState, profile, setProfile }) {
 
   const startBooking = (kind, refId, title, initialDate = null, extra = {}) => {
     setBookingParams({ kind, refId, title, initialDate, ...extra });
+  };
+
+  // Отмена записи (из расписания на главной и из списка занятий)
+  const cancelBooking = (booking) => {
+    if (!booking) return;
+    const error = checkCancel(booking);
+    if (error) return alert(error);
+    if (!window.confirm(`Точно отменить запись на "${booking.title}"?`)) return;
+    setState((prev) => ({
+      ...prev,
+      list: prev.list.filter((b) => b.id !== booking.id),
+      cancels: [...prev.cancels, Date.now()],
+    }));
+    if (IS_DEV && booking.recordId) setBookingStatus(booking.recordId, "cancelled", "user");
+    sendToSheet("cancel", booking, profile);
+  };
+
+  // Запись на мероприятие: дата и время уже известны, окно выбора не нужно
+  const bookEvent = (event, session) => {
+    handleTimeSelected({
+      kind: "event",
+      refId: event.id,
+      title: `Мероприятие: ${event.name}${session.ages ? ` (${session.ages})` : ""}`,
+      date: event.date,
+      time: session.time,
+    });
   };
 
   // Вызывается, когда пользователь выбрал дату и время
@@ -985,6 +1084,7 @@ function MainScreen({ state, setState, profile, setProfile }) {
     if (error) return alert(error);
 
     slot.id = makeBookingId(slot);
+    slot.recordId = makeRecordId();
 
     setSaving(true);
     const res = await sendToSheet("book", slot, userProfile);
@@ -1001,6 +1101,7 @@ function MainScreen({ state, setState, profile, setProfile }) {
     }
 
     setState(prev => ({ ...prev, list: [...prev.list, slot] }));
+    addBooking(slot, userProfile, { id: tgUserId(), username: tgUsername() });
     alert("Вы успешно записаны! Запись добавлена в ваше расписание на главном экране.");
     setActiveSection("home"); // Перебрасываем на главную, чтобы показать расписание
   };
@@ -1008,14 +1109,14 @@ function MainScreen({ state, setState, profile, setProfile }) {
   return (
     <section className="main-screen">
       {/* Универсальные модалки (поверх всех экранов) */}
-      {bookingParams && <BookingModal params={bookingParams} onClose={() => setBookingParams(null)} onConfirm={handleTimeSelected} />}
+      {bookingParams && <BookingModal params={bookingParams} content={content} onClose={() => setBookingParams(null)} onConfirm={handleTimeSelected} />}
       {saving && <div className="cl-overlay"><div className="cl-modal"><p>Записываем…</p></div></div>}
       {showAuth && <AuthModal onSave={handleAuthSave} onCancel={() => setShowAuth(false)} />}
 
       <main className={activeSection === "home" ? "content-area" : "content-area static"} key={activeSection}>
-        {activeSection === "home" && <HomeContent state={state} setState={setState} profile={profile} openTours={() => setActiveSection("kindergarten")} />}
+        {activeSection === "home" && <HomeContent state={state} onCancel={cancelBooking} bookTour={() => startBooking("tour", "garden", "Экскурсия по саду")} content={content} statuses={statuses} onBookEvent={bookEvent} />}
         {activeSection === "kindergarten" && <KindergartenContent startBooking={startBooking} />}
-        {activeSection === "classes" && <ClassesContent state={state} startBooking={startBooking} onBack={() => setActiveSection("home")} />}
+        {activeSection === "classes" && <ClassesContent state={state} startBooking={startBooking} onCancel={cancelBooking} content={content} />}
         {activeSection === "doctors" && <SpecialistsContent startBooking={startBooking} />}
       </main>
       
@@ -1058,10 +1159,14 @@ export default function App() {
   // Добавляем хранилище записей и профиля
   const [state, setState] = useState({ list: [], cancels: [] });
   const [profile, setProfile] = useState(null);
+  const [stateLoaded, setStateLoaded] = useState(false);
 
   // Загружаем данные при старте и запускаем таймеры
   useEffect(() => {
-    loadState().then(s => setState(pruneState(s)));
+    loadState().then(s => {
+      setState(pruneState(s));
+      setStateLoaded(true);
+    });
     loadProfile().then(p => setProfile(p));
 
     const welcomeTimer = setTimeout(() => {
@@ -1079,7 +1184,8 @@ export default function App() {
   }, []);
 
   // Автоматически сохраняем данные при любом их изменении
-  useEffect(() => { saveState(state); }, [state]);
+  // Сохраняем только после загрузки: иначе пустой список успевает затереть сохранённые записи
+  useEffect(() => { if (stateLoaded) saveState(state); }, [state, stateLoaded]);
   useEffect(() => { if (profile) saveProfile(profile); }, [profile]);
 
   return (
@@ -1098,4 +1204,4 @@ export default function App() {
       </div>
     </div>
   );
-}
+}

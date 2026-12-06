@@ -1,54 +1,50 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { IS_DEV, loadContent, saveSection, subscribe } from '../shared/content'
 import TimePicker from './TimePicker.jsx'
 
-const storageKey = 'matreshka.admin.demo-home-content'
-const defaultSections = [
-  { id: 'info', title: 'О центре', content: 'Центр детского развития «Матрёшка»' },
-  { id: 'address', title: 'Адрес', content: 'Одинцово, ЖК «Одинцово-1», ул. Рябиновая, д. 5, к. 1, подъезд 3, офис 138' },
-  { id: 'schedule', title: 'Распорядок дня', entries: [] },
-]
-
-function loadSections() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(storageKey) ?? 'null')
-    return Array.isArray(saved) ? saved : defaultSections
-  } catch {
-    return defaultSections
-  }
-}
+const builtIn = ['promo', 'address', 'schedule']
 
 export default function HomeContent() {
-  const [sections, setSections] = useState(loadSections)
+  const [sections, setSections] = useState(() => loadContent().home)
   const [draft, setDraft] = useState(null)
   const [notice, setNotice] = useState('')
   const [scheduleRows, setScheduleRows] = useState([])
   const [draggedRowId, setDraggedRowId] = useState(null)
 
-  function persist(updated) {
-    setSections(updated)
+  useEffect(() => subscribe(() => setSections(loadContent().home)), [])
+
+  function persist(updated, message) {
     try {
-      localStorage.setItem(storageKey, JSON.stringify(updated))
-      setNotice('Изменения сохранены.')
-    } catch {
-      setNotice('Изменения доступны до закрытия страницы, но браузер не сохранил их.')
+      saveSection('home', updated)
+      setSections(updated)
+      setNotice(message + (IS_DEV ? ' Мини-апп обновится сразу.' : ' Без сервера в опубликованный сайт это не попадёт.'))
+    } catch (error) {
+      setNotice(error.message)
     }
   }
 
   function save(event) {
     event.preventDefault()
-    const form = new FormData(event.currentTarget)
-    const item = {
-      id: draft.id ?? crypto.randomUUID(),
-      title: String(form.get('title')).trim(),
-      ...(draft.id === 'schedule'
-        ? { entries: scheduleRows.filter(row => row.time.trim() && row.title.trim()) }
-        : { content: String(form.get('content')).trim() }),
+    const form = Object.fromEntries(new FormData(event.currentTarget))
+    const id = draft.id ?? crypto.randomUUID()
+    const title = String(form.title ?? draft.title).trim()
+    let item
+    if (id === 'schedule') {
+      item = { id, title, entries: scheduleRows.filter(row => row.time.trim() && row.title.trim()).sort((a, b) => a.time.localeCompare(b.time)) }
+    } else if (id === 'promo') {
+      item = { id, title: draft.title, heading: String(form.heading).trim(), content: String(form.content).trim(), buttonText: String(form.buttonText).trim() }
+    } else if (id === 'address') {
+      item = { id, title: draft.title, content: String(form.content).trim(), full: String(form.full).trim() }
+    } else {
+      item = { id, title, content: String(form.content).trim() }
     }
-    const updated = draft.id
-      ? sections.map(section => section.id === draft.id ? item : section)
-      : [...sections, item]
-    persist(updated)
+    persist(draft.id ? sections.map(section => section.id === draft.id ? item : section) : [...sections, item], 'Изменения сохранены.')
     setDraft(null)
+  }
+
+  function remove(section) {
+    if (!window.confirm('Удалить блок «' + section.title + '»?')) return
+    persist(sections.filter(item => item.id !== section.id), 'Блок удалён.')
   }
 
   function moveScheduleRow(targetRowId) {
@@ -64,20 +60,24 @@ export default function HomeContent() {
     setDraggedRowId(null)
   }
 
+  const isSchedule = draft?.id === 'schedule'
+  const isPromo = draft?.id === 'promo'
+  const isAddress = draft?.id === 'address'
+
   return <div className="home-content">
     <div className="panel-head classes-heading">
-      <div><h2>Блоки главной страницы</h2><p>Демо-режим · данные сохраняются в этом браузере</p></div>
+      <div><h2>Блоки главной страницы</h2><p>{IS_DEV ? 'Режим dev · правки сразу видны в мини-аппе' : 'Без сервера · правки сохраняются только в этом браузере'}</p></div>
       {!draft && <button type="button" className="classes-primary" onClick={() => {
-        setDraft({ title: '', content: '', entries: [] })
+        setDraft({ title: '', content: '' })
         setScheduleRows([])
         setNotice('')
       }}>Добавить элемент</button>}
     </div>
     {notice && <p role="status" className="classes-notice">{notice}</p>}
-    {draft && <form className="panel home-content-form" onSubmit={save}>
+    {draft && <form key={draft.id ?? 'new'} className="panel home-content-form" onSubmit={save}>
       <h2>{draft.id ? 'Изменить элемент' : 'Новый элемент'}</h2>
-      <label>Название<input name="title" defaultValue={draft.title} required maxLength={100} autoFocus /></label>
-      {draft.id === 'schedule'
+      {!isPromo && !isAddress && <label>Название<input name="title" defaultValue={draft.title} required maxLength={100} autoFocus /></label>}
+      {isSchedule
         ? <div className="schedule-editor">
           <div className="schedule-table-wrap"><table className="schedule-table">
             <thead><tr><th><span className="visually-hidden">Перемещение</span></th><th>Время</th><th>Название</th><th><span className="visually-hidden">Действия</span></th></tr></thead>
@@ -102,7 +102,18 @@ export default function HomeContent() {
           </table></div>
           <button type="button" className="classes-secondary" onClick={() => setScheduleRows(rows => [...rows, { id: crypto.randomUUID(), time: '', title: '' }])}>Добавить время</button>
         </div>
-        : <label>Информация<textarea name="content" rows={5} defaultValue={draft.content} maxLength={3000} /></label>}
+        : isPromo
+          ? <>
+            <label>Заголовок на главной<input name="heading" defaultValue={draft.heading} maxLength={100} autoFocus /></label>
+            <label>Текст<textarea name="content" rows={5} defaultValue={draft.content} maxLength={600} /></label>
+            <label>Текст кнопки (пусто = без кнопки; ведёт на запись на экскурсию)<input name="buttonText" defaultValue={draft.buttonText} maxLength={60} /></label>
+          </>
+          : isAddress
+            ? <>
+              <label>Адрес в карточке «Информация» (каждая строка с новой строки)<textarea name="content" rows={4} defaultValue={draft.content} maxLength={300} autoFocus /></label>
+              <label>Полный адрес (внизу, под мероприятиями, и для карты)<textarea name="full" rows={3} defaultValue={draft.full} maxLength={300} /></label>
+            </>
+            : <label>Информация<textarea name="content" rows={5} defaultValue={draft.content} maxLength={3000} /></label>}
       <div className="classes-actions">
         <button className="classes-primary">Сохранить</button>
         <button type="button" className="classes-secondary" onClick={() => setDraft(null)}>Отмена</button>
@@ -111,14 +122,21 @@ export default function HomeContent() {
     <div className="home-content-list">
       {sections.map(section => <article className="panel home-content-card" key={section.id}>
         <h2>{section.title}</h2>
-        {section.id === 'schedule' && section.entries?.length
-          ? <ul className="schedule-preview">{section.entries.map(entry => <li key={entry.id}><time>{entry.time}</time><span>{entry.title}</span></li>)}</ul>
-          : <p>{section.content || 'Информация пока не добавлена.'}</p>}
-        <button type="button" className="classes-secondary" disabled={Boolean(draft)} onClick={() => {
-          setDraft(section)
-          setScheduleRows((section.entries ?? []).map(entry => ({ ...entry })))
-          setNotice('')
-        }}>Изменить</button>
+        {section.id === 'schedule'
+          ? (section.entries?.length
+            ? <ul className="schedule-preview">{section.entries.map(entry => <li key={entry.id}><time>{entry.time}</time><span>{entry.title}</span></li>)}</ul>
+            : <p>Информация пока не добавлена.</p>)
+          : section.id === 'promo'
+            ? <p>{[section.heading, section.content, section.buttonText && 'Кнопка: ' + section.buttonText].filter(Boolean).join('\n\n') || 'Информация пока не добавлена.'}</p>
+            : <p>{section.content || 'Информация пока не добавлена.'}</p>}
+        <div className="classes-actions">
+          <button type="button" className="classes-secondary" disabled={Boolean(draft)} onClick={() => {
+            setDraft(section)
+            setScheduleRows((section.entries ?? []).map(entry => ({ ...entry })))
+            setNotice('')
+          }}>Изменить</button>
+          {!builtIn.includes(section.id) && <button type="button" className="classes-secondary classes-danger" disabled={Boolean(draft)} onClick={() => remove(section)}>Удалить</button>}
+        </div>
       </article>)}
     </div>
   </div>

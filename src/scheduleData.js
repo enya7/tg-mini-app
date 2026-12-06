@@ -17,7 +17,7 @@ const TOUR = [
 export const DAY_VISITS = {
   full:    { days: [1, 2, 3, 4, 5], start: "08:00" }, // полный день: пн–пт
   short:   { days: [1, 2, 3, 4, 5], start: "08:00" }, // кратковременного: пн–пт
-  weekend: { days: [6, 7],          start: "10:00" }, // выходного дня: сб и вс
+  weekend: { days: [6, 7],          start: "10:00", starts: ["10:00", "15:00"] }, // выходного дня: сб и вс, два времени
 };
 
 // Няни на час (ПРИМЕРЫ: впишите реальные ФИО и стаж).
@@ -57,8 +57,10 @@ export function getNanniesAt(dateKey, time) {
   return NANNIES.filter((n) => timesFor(NANNY_RULES[n.id] || [], dateKey).includes(time));
 }
 
-// Время на выбранную дату
-export function getSlotTimes(kind, refId, dateKey) {
+// Время на выбранную дату.
+// Для занятий дни и время берутся из каталога занятий (его редактирует админка),
+// для мероприятий из их сеансов.
+export function getSlotTimes(kind, refId, dateKey, content) {
   if (kind === "tour") return timesFor(TOUR, dateKey);
   if (kind === "nanny") {
     // любое время, когда работает хотя бы одна няня
@@ -67,6 +69,15 @@ export function getSlotTimes(kind, refId, dateKey) {
     return [...all].sort();
   }
   if (kind === "specialist") return timesFor(SPECIALISTS[refId] || [], dateKey);
-  if (kind === "class") return ["10:00", "11:00", "16:00", "17:00"]; // заглушка
+  if (kind === "class") {
+    const item = content?.classes?.find((c) => c.id === refId);
+    if (!item) return [];
+    const wd = weekdayOf(fromKey(dateKey));
+    return [...new Set((item.slots ?? []).filter((slot) => slot.day === wd).map((slot) => slot.time))].sort();
+  }
+  if (kind === "event") {
+    const event = content?.events?.find((e) => e.id === refId);
+    return event && event.date === dateKey ? event.sessions.map((s) => s.time).sort() : [];
+  }
   return [];
 }

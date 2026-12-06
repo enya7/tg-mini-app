@@ -818,7 +818,7 @@ body,
   display: inline-block;
   position: absolute;
   right: 16px;
-  top: 12px;
+  top: 2px;
   width: 28px;
   height: 28px;
   object-fit: contain;
@@ -1249,3 +1249,117 @@ body,
 }
 .nanny-name { font-size: 17px; font-weight: 700; }
 .nanny-exp  { font-size: 15px; }
+
+/* ---------- Самореклама, распорядок дня, запись на мероприятия ---------- */
+.promo-card {
+  position: relative;
+  z-index: 1;
+  margin: 0 0 20px;
+  padding: 18px 20px;
+  border-radius: 29px;
+  background: var(--beige);
+  box-shadow: 0 2px 4px #00000015;
+  text-align: left;
+}
+.promo-title {
+  margin: 0 0 var(--gap-text);
+  font-family: var(--font-title);
+  font-size: var(--fs-sub);
+  font-weight: 600;
+  line-height: var(--lh-title);
+  letter-spacing: var(--ls-title);
+  color: var(--text-color);
+}
+.promo-text {
+  margin: 0;
+  font-family: var(--font-text);
+  font-size: var(--fs-body);
+  line-height: var(--lh-text);
+  letter-spacing: var(--ls-text);
+  color: var(--text-color);
+}
+.promo-btn {
+  margin-top: 12px;
+  padding: 10px 18px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--peach);
+  box-shadow: 0 3px 4px #00000030;
+  color: var(--text-color);
+  font-family: var(--font-text);
+  font-size: var(--fs-body);
+  font-weight: 700;
+  cursor: pointer;
+}
+.day-schedule,
+.custom-block {
+  position: relative;
+  z-index: 1;
+  margin: 28px 0 8px;
+}
+.day-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.day-cell {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 16px;
+  border-radius: 20px;
+  background: #fcefe6;
+  box-shadow: 0 2px 3px #00000015;
+  font-family: var(--font-text);
+  font-size: var(--fs-body);
+  line-height: var(--lh-text);
+  letter-spacing: var(--ls-text);
+  color: var(--text-color);
+  text-align: left;
+}
+.day-cell time {
+  flex: 0 0 56px;
+  font-weight: 700;
+}
+.custom-block-text,
+.event-description {
+  margin: 0 0 12px;
+  font-family: var(--font-text);
+  font-size: var(--fs-body);
+  line-height: var(--lh-text);
+  letter-spacing: var(--ls-text);
+  color: var(--text-color);
+  text-align: left;
+  white-space: pre-line;
+}
+.event-sessions {
+  flex-wrap: wrap;
+}
+.event-session {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 140px;
+}
+.event-session .cl-action {
+  width: calc(100% - 16px);
+  min-width: 0;
+  margin-top: 8px;
+}
+.event-session .cl-action:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.booking-pending {
+  font-family: var(--font-text);
+  font-size: var(--fs-small);
+  letter-spacing: var(--ls-text);
+  color: var(--text-color);
+}
+
+/* Кнопки записи на занятия и «Задать вопрос» в окне занятия: оранжевые (--peach) */
+.cl-action:not(.cancel),
+.class-detail .kg-btn-secondary {
+  background: var(--peach);
+  border-color: var(--peach);
+}

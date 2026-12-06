@@ -17,7 +17,7 @@ export const formats = [
     const day = String(index + 1)
     const visit = DAY_VISITS[format.id]
     const times = visit
-      ? (visit.days.includes(Number(day)) ? [visit.start] : [])
+      ? (visit.days.includes(Number(day)) ? (visit.starts ?? [visit.start]) : [])
       : SPECIALISTS[format.id].filter(rule => rule.days.includes(Number(day))).flatMap(rule => rule.times)
     return times.map(time => ({ day, time }))
   }),
